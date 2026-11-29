@@ -52,13 +52,7 @@ recusar_projeto_de_outra_arvore log_err || exit 0
 # Depois da troca, `setup_event_log_drain_cron` reescreve a linha do crontab
 # (numa instalação que atualizou por um update.sh antigo, ela ainda carrega a
 # senha escrita) e o SECRET desta execução passa a ser o novo.
-#
-# While an update holds the lock (a manual update.sh, or another agent.sh
-# driving one), this round touches nothing on the host: no secret swap, no
-# container restart, no .env write. The heartbeat still goes out.
-UPDATE_RUNNING=""
-update_lock_busy && UPDATE_RUNNING=1
-if [ -z "$UPDATE_RUNNING" ] && [ ! -e "${PROJECT_DIR}/${MARCA_SEGREDO_DO_CRON_NOME}" ]; then
+if [ ! -e "${PROJECT_DIR}/${MARCA_SEGREDO_DO_CRON_NOME}" ]; then
   if trocar_segredo_do_cron_vazado >/dev/null 2>&1; then
     if [ -n "${SEGREDO_DO_CRON_TROCADO:-}" ]; then
       setup_event_log_drain_cron >/dev/null 2>&1 || true
@@ -356,8 +350,7 @@ fi
 # Preenche a lacuna sozinho, e só a lacuna. O estado dura no máximo um ciclo de
 # cron (5 min) em vez de durar até alguém rodar o update de novo — que era o que
 # acontecia, porque a tela dizia "concluída" e ninguém volta.
-PIN_CORRIGIDO=""
-[ -n "$UPDATE_RUNNING" ] || PIN_CORRIGIDO="$(completar_pin_ausente .env)" || PIN_CORRIGIDO=""
+PIN_CORRIGIDO="$(completar_pin_ausente .env)" || PIN_CORRIGIDO=""
 [ -n "$PIN_CORRIGIDO" ] && log_err "fixei a versão de $PIN_CORRIGIDO no .env (estava sem versão fixa; usei a que já estava rodando)"
 
 # O que sobra depois de corrigir: valor explícito em canal móvel, que é decisão
@@ -373,9 +366,12 @@ PIN_FALTANDO="$(pin_incompleto .env)" || PIN_FALTANDO=""
 # e o próximo ciclo (5 minutos) pega.
 exec 9>"$LOCK"
 flock -n 9 || exit 0
-# Berseba: update.sh, started below, takes the same lock (`hold_update_lock`);
-# this tells it the lock is already ours.
-export DESKCOMM_UPDATE_LOCK_HELD=1
+# #5052 — o `update.sh` chamado daqui é FILHO e herda este descritor, então a
+# trava já é dele. Esta variável é o contrato explícito disso: o `update.sh` a
+# lê e reaproveita o fd herdado em vez de abrir um novo, que faria o botão
+# travar contra o próprio pai (o cadeado é da descrição de arquivo). Não muda
+# nada do que se observa daqui: sem o cadeado, o agente segue saindo calado.
+export DESKCOMM_UPDATE_LOCK_FD=9
 
 # ── 3. O app caiu logo após uma atualização? (#2757) ───────────────────────
 #
@@ -458,6 +454,44 @@ fi
 # (o cadeado já está na mão desde a seção 2 — a vigência também dispara
 # atualização, e as duas não podem correr ao mesmo tempo.)
 report() { post "{\"kind\":\"run_progress\",\"run_id\":\"${RUN_ID}\",\"step\":\"$1\"}" >/dev/null; }
+
+# ── 4.0 A janela de manutenção (#4334) ──────────────────────────────────────
+#
+# Esta é a ÚNICA coisa que a janela segura, e ela vem DEPOIS de tudo que precisa
+# continuar vivo: o heartbeat já foi (o painel sabe da versão e de que há
+# atualização esperando) e a vigília da volta já rodou na seção 3. O desenho
+# anterior deste PR abria a janela no HORÁRIO DA LINHA do cron — e aí, fora da
+# janela, batimento e vigília paravam junto, que é o que o mantenedor recusou:
+# um app que cai às 6h05 depois de uma atualização das 5h55 ficava sem a volta
+# automática até a madrugada seguinte.
+#
+# Fora da janela: anuncia e NÃO executa. O pedido segue de pé (o run continua em
+# `dispatched`, a fonte de verdade do "há pedido?"), e o próximo ciclo — 5
+# minutos, sempre — reavalia. Nada é perdido, nada precisa ser pedido de novo.
+#
+# A decisão é da `janela_aberta` (_common.sh): 0 = executa, 1 = fora da janela,
+# 2 = valor recusado (avisa e executa, que é o de hoje). `|| JANELA_RC=$?` e não
+# `JANELA_RC=$?` numa linha só: com `set -e`, um retorno != 0 mataria a rodada
+# antes de qualquer decisão.
+#
+# Fora da janela, o agente também CONTA ao painel quando o pedido vai rodar
+# (`run_scheduled`, a cada ciclo): é o que faz a tela dizer "agendada para
+# 02h00" em vez de "perdi contato", e a cerca das extensões continuar de pé
+# enquanto o pedido espera (#4334). Se o recado falhar, nada muda aqui — o
+# pedido segue esperando a janela e o próximo ciclo conta de novo.
+JANELA_RC=0
+janela_aberta "${SYSTEM_UPDATE_WINDOW:-}" || JANELA_RC=$?
+if [ "$JANELA_RC" -eq 1 ]; then
+  log_err "há pedido de atualização aberto (run ${RUN_ID}) e a janela de manutenção (${SYSTEM_UPDATE_WINDOW}, fuso ${SYSTEM_UPDATE_WINDOW_TZ:-$SYSTEM_UPDATE_WINDOW_TZ_PADRAO}) está fechada — não executo agora; o pedido fica de pé e o próximo ciclo (5 min) reavalia"
+  PROXIMA_ABERTURA="$(janela_proxima_abertura "${SYSTEM_UPDATE_WINDOW}")" || PROXIMA_ABERTURA=""
+  if [ -n "$PROXIMA_ABERTURA" ]; then
+    post "{\"kind\":\"run_scheduled\",\"run_id\":\"${RUN_ID}\",\"scheduled_for_epoch\":${PROXIMA_ABERTURA}}" >/dev/null || true
+  fi
+  exit 0
+fi
+if [ "$JANELA_RC" -eq 2 ]; then
+  log_err "SYSTEM_UPDATE_WINDOW recusado ('${SYSTEM_UPDATE_WINDOW}') — executo como antes da janela, assim que o pedido chegar. Use 5 campos (minuto hora dia mês dia-da-semana) com os três últimos em '*' e o minuto cobrindo algum múltiplo de 5, ex.: '*/5 2-5 * * *'"
+fi
 
 # Guarda a imagem em execução ANTES de puxar a nova: é por onde a gente volta
 # se o app novo não subir. `docker compose images -q` pode sair != 0 sempre

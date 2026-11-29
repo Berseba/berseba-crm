@@ -39,6 +39,7 @@ export async function generateReplyDraft(
     agent?: PublishedAgentConfig;
     /** Berseba: appended to the draft's opening (a Mirae reminder briefing). */
     aberturaExtra?: string;
+    followupJobId?: string;
   },
 ) {
   const agent =
@@ -126,9 +127,18 @@ export async function generateReplyDraft(
       // catalog by the preview policy; the send checks it again.
       const productCode = result.candidates.find((c) => c.productCode)?.productCode ?? null;
       const { rows: finished } = await pool.query(
-        `update ai_reply_drafts set status=case when not fn_reply_context_current($1,id) then 'stale' when $4::boolean then 'pending' else 'failed' end,
- original_body=$5,edited_body=$5,proposals=$6,trace=$7,error_code=$8,product_code=$9,updated_at=now()
- where organization_id=$1 and id=$2 and generation_token=$3 and status='generating' returning *`,
+        `with finalizado as (
+           update ai_reply_drafts
+           set status=case when not fn_reply_context_current($1,id) then 'stale' when $4::boolean then 'pending' else 'failed' end,
+               original_body=$5,edited_body=$5,proposals=$6,trace=$7,error_code=$8,product_code=$9,updated_at=now()
+           where organization_id=$1 and id=$2 and generation_token=$3 and status='generating'
+           returning *
+         )
+         select finalizado.*, case
+           when $10::uuid is not null and status = 'pending' and btrim(original_body) <> '' then
+             public.fn_followup_registrar_envio($1,$10,'followup_draft_generated',id::text,jsonb_build_object('draft_id', id))
+         end as historico_do_followup
+         from finalizado`,
         [
           input.organizationId,
           draft.id,
@@ -139,6 +149,7 @@ export async function generateReplyDraft(
           JSON.stringify(result.candidates.flatMap((c) => c.trace)),
           result.impediments[0]?.code ?? null,
           productCode,
+          input.followupJobId ?? null,
         ],
       );
       return replyDraftSchema.parse(finished[0] ?? draft);
