@@ -1,20 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const atividades: Array<Record<string, unknown>> = [];
+/** The activity rows as the database would hold them (the dedupe reads them). */
+const linhas: Array<Record<string, unknown>> = [];
 vi.mock("@/lib/leads/activity-emitter", () => ({
-  emitLeadActivity: vi.fn(async (_db: unknown, input: Record<string, unknown>) => {
-    atividades.push(input);
+  emitLeadActivity: vi.fn(async (_db: unknown, i: Record<string, unknown>) => {
+    atividades.push(i);
+    linhas.push({ organization_id: i.organizationId, lead_id: i.leadId, contact_id: i.contactId, type: i.type, source_module: i.sourceModule, source_id: i.sourceId, reason: i.reason, payload: i.payload });
     return { ok: true };
-  }),
-  buildLeadActivityRow: (i: Record<string, unknown>) => ({
-    organization_id: i.organizationId,
-    lead_id: i.leadId,
-    contact_id: i.contactId,
-    type: i.type,
-    source_module: i.sourceModule,
-    source_id: i.sourceId,
-    reason: i.reason,
-    payload: i.payload,
   }),
 }));
 vi.mock("@/lib/leads/nascimento-do-lead", () => ({
@@ -67,7 +60,7 @@ function banco(inicial: { emails: Linha[]; contatos?: Linha[]; leads?: Linha[] }
     gmail_messages: inicial.emails,
     contacts: inicial.contatos ?? [],
     crm_leads: inicial.leads ?? [],
-    crm_lead_activities: [],
+    crm_lead_activities: linhas,
   };
   const eventos: Linha[] = [];
   let seq = 0;
@@ -131,6 +124,7 @@ const email = (over: Linha): Linha => ({
 
 beforeEach(() => {
   atividades.length = 0;
+  linhas.length = 0;
 });
 
 describe("pure parts", () => {
@@ -150,7 +144,7 @@ describe("pure parts", () => {
 });
 
 describe("levarEmailsAoFunil", () => {
-  it("a new person who writes in: contact, deal in the entry funnel, lead.created, the e-mails on the timeline at their own time", async () => {
+  it("a new person who writes in: contact, deal in the entry funnel, lead.created, the e-mails on the timeline", async () => {
     const b = banco({ emails: [email({ id: "e1" }), email({ id: "e2", direction: "outbound", from_email: "socio@empresa.com.br", sent_at: "2026-11-26T11:00:00Z" })] });
     const r = await levarEmailsAoFunil(b.admin, ORG, NOSSAS, AGORA);
 
@@ -158,11 +152,9 @@ describe("levarEmailsAoFunil", () => {
     expect(b.t.contacts![0]).toMatchObject({ name: "Ana Souza", email: "ana@cliente.com", source: "email" });
     expect(b.rpc).toHaveBeenCalledWith("fn_nascer_lead_da_conversa", expect.objectContaining({ p_pipeline: "pipe", p_title: "Ana Souza", p_source: "email" }));
     expect(b.eventos).toEqual([expect.objectContaining({ p_event_type: "lead.created", p_organization_id: ORG })]);
-    expect(atividades.map((a) => a.type)).toEqual(["lead_created"]);
-    expect(b.t.crm_lead_activities!.map((a) => [a.type, a.performed_at])).toEqual([
-      ["email_received", "2026-11-26T10:00:00.000Z"],
-      ["email_sent", "2026-11-26T11:00:00.000Z"],
-    ]);
+    expect(atividades.map((a) => a.type)).toEqual(["lead_created", "email_received", "email_sent"]);
+    // The database stamps the time: nothing here sets performed_at.
+    expect(atividades.every((a) => !("performed_at" in a))).toBe(true);
     expect(JSON.stringify(b.t.crm_lead_activities)).not.toContain("Proposta");
     expect(b.t.gmail_messages!.every((e) => e.contact_id && e.funil_em)).toBe(true);
   });
@@ -229,5 +221,16 @@ describe("levarEmailsAoFunil", () => {
     const b = banco({ emails: [email({ id: "e1" }), email({ id: "e2" })] });
     const r = await levarEmailsAoFunil(b.admin, ORG, NOSSAS, AGORA, 0, () => 1);
     expect(r.levados).toBe(0);
+  });
+
+  it("mail older than 48 hours gets no timeline line (a backfill cannot make old deals look active now)", async () => {
+    const b = banco({
+      emails: [email({ id: "e1", contact_id: "k1", sent_at: "2026-11-24T10:00:00Z" })],
+      contatos: [contato({ id: "k1", email_normalized: "ana@cliente.com" })],
+      leads: [{ id: "L1", organization_id: ORG, contact_id: "k1", status: "open" }],
+    });
+    const r = await levarEmailsAoFunil(b.admin, ORG, NOSSAS, AGORA);
+    expect(r).toMatchObject({ levados: 1, registrosNaTimeline: 0 });
+    expect(linhas).toHaveLength(0);
   });
 });

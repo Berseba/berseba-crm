@@ -16,10 +16,12 @@
  *    (`fn_nascer_lead_da_conversa`), the `lead_created` line and the `lead.created` event
  *    (automations, follow-ups, webhooks). Not applied: reopening a deal lost minutes ago
  *    (`reabrirPerdidoRecente` is bound to a conversation; it is opt-in per funnel).
- * 4. Every e-mail of a contact with an open deal is one timeline line (`email_received` /
- *    `email_sent`) inserted with the e-mail's own time, so the deal's and the contact's last
- *    activity follow the mail, not the read (a 14-day backfill does not make deals look active
- *    now). No message text in the line. One line per e-mail, ever.
+ * 4. Every e-mail of a contact with an open deal, sent in the last `HORAS_PARA_LINHA`, is one
+ *    timeline line (`email_received` / `email_sent`) through the canonical `emitLeadActivity`:
+ *    the database stamps `performed_at` (one clock for the whole timeline,
+ *    `tests/unit/performed-at-um-relogio-so.test.ts`), so older mail — the 14-day backfill, or a
+ *    reconnection after days — gets no line and cannot make old deals look active now. No message
+ *    text in the line. One line per e-mail, ever.
  *
  * An e-mail is marked `funil_em` when its outcome was decided; a failed write leaves it for the
  * next run, at most `TENTATIVAS` times, and is logged. Never sends. Every chain filters by
@@ -31,7 +33,7 @@ import { lerRegrasDeCliente } from "@/lib/contacts/regras-de-cliente";
 import { rotuloDoContato, SEM_NOME } from "@/lib/contacts/rotulo-do-contato";
 import { ehContatoDaEquipe, lerTagsDaEquipe } from "@/lib/contacts/tags-da-equipe";
 import { ehContatoInterno, lerTagsInternas } from "@/lib/contacts/tags-internas";
-import { buildLeadActivityRow, emitLeadActivity } from "@/lib/leads/activity-emitter";
+import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { decidirPelaVenda, lerVendaAnterior } from "@/lib/leads/cliente-pela-venda";
 import { funilDeEntrada } from "@/lib/leads/nascimento-do-lead";
 import { logger } from "@/lib/logger";
@@ -40,8 +42,10 @@ import { logger } from "@/lib/logger";
 export const TETO_DO_FUNIL = 100;
 /** Failed writes on one e-mail before it is given up (and logged). */
 export const TENTATIVAS = 3;
-/** Older mail (the first 14-day backfill included) goes on the timeline but never opens a deal. */
+/** Older mail (the first 14-day backfill included) never opens a deal. */
 const DIAS_PARA_ABRIR_NEGOCIO = 14;
+/** Only recent mail becomes a timeline line (the database stamps the line with "now"). */
+export const HORAS_PARA_LINHA = 48;
 
 const SEM_RESPOSTA =
   /(^|[._+-])(no-?reply|do-?not-?reply|nao-?responda|naoresponda|noreply)([._+-][^@]*)?@|^(mailer-daemon|postmaster|bounce[^@]*)@/i;
@@ -232,7 +236,7 @@ async function abrirNegocio(admin: SupabaseClient, org: string, c: ContatoVivo, 
   return { ok: true, leadId };
 }
 
-/** One line per e-mail, with the e-mail's own time (the activity trigger moves "last activity"). */
+/** One line per e-mail, ever, stamped by the database (see the header). */
 async function registrarNaTimeline(
   admin: SupabaseClient,
   org: string,
@@ -252,7 +256,7 @@ async function registrarNaTimeline(
     .limit(1)
     .maybeSingle();
   if (existe) return "ja_existia";
-  const linha = buildLeadActivityRow({
+  const r = await emitLeadActivity(admin, {
     organizationId: org,
     leadId,
     contactId,
@@ -261,10 +265,9 @@ async function registrarNaTimeline(
     sourceId: e.id,
     actor: { type: "webhook_source", id: "gmail-intake" },
     reason: e.direction === "inbound" ? "e-mail recebido" : "e-mail enviado",
-    payload: { gmail_message_id: e.id, mailbox_id: e.mailbox_id },
+    payload: { gmail_message_id: e.id, mailbox_id: e.mailbox_id, sent_at: e.sent_at },
   });
-  const { error } = await admin.from("crm_lead_activities").insert({ ...linha, performed_at: new Date(e.sent_at).toISOString() });
-  return error ? "falhou" : "novo";
+  return r.ok ? "novo" : "falhou";
 }
 
 export async function levarEmailsAoFunil(
@@ -286,6 +289,7 @@ export async function levarEmailsAoFunil(
   if (error) throw new Error(`gmail_funil: ${error.message}`);
   const emails = (data ?? []) as EmailParaOFunil[];
   const limiteDoNegocio = agora.getTime() - DIAS_PARA_ABRIR_NEGOCIO * 24 * 60 * 60 * 1000;
+  const limiteDaLinha = agora.getTime() - HORAS_PARA_LINHA * 60 * 60 * 1000;
   // Within one run, the same address resolves (and relinks) once.
   const contatoDoEndereco = new Map<string, string | null>();
 
@@ -332,7 +336,7 @@ export async function levarEmailsAoFunil(
           resultado.negociosAbertos += 1;
         }
       }
-      if (leadId) {
+      if (leadId && Date.parse(e.sent_at) >= limiteDaLinha) {
         const r = await registrarNaTimeline(admin, org, leadId, contato.id, e);
         if (r === "falhou") falhas.push("timeline");
         if (r === "novo") resultado.registrosNaTimeline += 1;
