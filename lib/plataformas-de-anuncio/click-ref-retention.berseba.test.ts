@@ -35,6 +35,18 @@ vi.mock("@/lib/supabase/admin", () => ({
   },
 }));
 vi.mock("@/lib/lgpd/cascata", () => ({ varrerRedacoesIncompletas: mock.cascade }));
+// Upstream v1.129.0 added a storage drain of prospecting files to this cron; the
+// in-memory admin below has no Storage, and that step is upstream's to test.
+vi.mock("@/lib/prospecting/arquivos-orfaos-da-abordagem", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/prospecting/arquivos-orfaos-da-abordagem")>()),
+  drenarArquivosOrfaosDaAbordagem: async () => ({
+    organizacoes: 0,
+    removidos: 0,
+    bytes_removidos: 0,
+    caminhos: [],
+    falhas: [],
+  }),
+}));
 
 import { GET } from "@/app/api/v1/cron/data-retention/route";
 import {

@@ -62,6 +62,9 @@ vi.mock("./ConversaNoDossie", () => ({ ConversaNoDossie: () => null }));
 vi.mock("./ScoreSlot", () => ({ ScoreSlot: () => null }));
 vi.mock("./OwnerBadge", () => ({ OwnerBadge: () => null }));
 vi.mock("./LeadTimeline", () => ({ LeadTimeline: () => <ul data-peca="linha-do-tempo" /> }));
+// Berseba: our own pieces of the dossier ("Registrar toque", "Ligar com a Bia") are tested on their own.
+vi.mock("./RegisterTouch", () => ({ RegisterTouch: () => null }));
+vi.mock("./LigarComBia", () => ({ LigarComBia: () => null }));
 vi.mock("@/lib/api/client", () => ({
   apiClient: { post: vi.fn(), get: vi.fn(), delete: vi.fn(), patch: vi.fn() },
 }));
