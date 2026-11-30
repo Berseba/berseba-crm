@@ -19,7 +19,14 @@ import {
 } from "@/lib/channels/capabilities";
 
 const PHONE_PROVIDER = PROVIDERS_DE_TELEFONE[0];
-const SITE_PROVIDER = PROVIDERS_DE_MENSAGEM[PROVIDERS_DE_MENSAGEM.length - 1];
+// The site chat: a message channel without a phone that is neither Telegram nor social.
+const SITE_PROVIDER: string =
+  PROVIDERS_DE_MENSAGEM.find(
+    (p) =>
+      !(PROVIDERS_DE_TELEFONE as readonly string[]).includes(p) &&
+      p !== CHANNEL_PROVIDER_SOCIAL &&
+      p !== CHANNEL_PROVIDER_TELEGRAM,
+  ) ?? "";
 
 const deps = vi.hoisted(() => ({ sessions: [] as Array<Record<string, unknown>> }));
 
