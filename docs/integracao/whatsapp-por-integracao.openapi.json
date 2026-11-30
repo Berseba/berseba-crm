@@ -1,0 +1,273 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "CRM — enviar WhatsApp por integração",
+    "version": "1.0.0",
+    "description": "Envio de texto por WhatsApp com um token `whatsapp:send` preso a um número (escopo `channel:<id>`). O token não faz mais nada. Guia: docs/integracao/whatsapp-por-integracao.md."
+  },
+  "servers": [
+    {
+      "url": "https://{crm}",
+      "variables": {
+        "crm": {
+          "default": "crm.exemplo.com.br",
+          "description": "Endereço do CRM do cliente, sem https://"
+        }
+      }
+    }
+  ],
+  "security": [
+    {
+      "tokenDoCrm": []
+    }
+  ],
+  "paths": {
+    "/api/v1/messages": {
+      "post": {
+        "operationId": "enviarWhatsapp",
+        "summary": "Envia uma mensagem de texto pelo número do token",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "UUID. A mesma chave com o mesmo corpo devolve o mesmo 201 sem reenviar (24 h).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Envio"
+              },
+              "example": {
+                "phone_number": "+5514999990000",
+                "body": "Sua aula é amanhã às 7h."
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Mensagem aceita.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Mensagem"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated: token ausente, inválido, revogado ou expirado.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden_role (token sem o escopo), channel_binding_required (token sem número), channel_not_allowed (channel_session_id que não é o do token), send_only_field_not_allowed (campo além de phone_number, body, type text e channel_session_id).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "idempotency_conflict ou idempotency_in_progress.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "validation_error (corpo ou telefone inválido; número do token desligado ou fora do ar, details.campo = channel_session_id) ou numero_sem_whatsapp.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited: 30/min por token, 600/min por organização, ou o ritmo do número. Retry-After e details.retry_after_seconds.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "tokenDoCrm": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "dsk_<prefixo>_<segredo>",
+        "description": "Token emitido em Configurações › API Tokens com `whatsapp:send` e o número escolhido."
+      }
+    },
+    "headers": {
+      "XRequestId": {
+        "description": "Id da requisição; mande no suporte.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
+    "schemas": {
+      "Envio": {
+        "type": "object",
+        "required": [
+          "phone_number",
+          "body"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "phone_number": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 32,
+            "description": "E.164 com + ou só dígitos."
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "text"
+            ],
+            "default": "text"
+          },
+          "channel_session_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Opcional. Se vier, tem de ser o número do token."
+          }
+        }
+      },
+      "Mensagem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "conversation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channel_session_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "sending",
+              "sent",
+              "delivered",
+              "read",
+              "failed"
+            ]
+          },
+          "body": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Erro": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "details": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -27,6 +27,10 @@ linha do token, nunca do corpo. Um `organization_id` no corpo é ignorado — n�
 existe campo para ele no contrato, e não existe caminho em que o corpo escolha
 de quem é a mensagem.
 
+Também aceita o escopo **`whatsapp:send`**: o token de integração que só envia texto por
+telefone, preso a um número (`channel:<id>`). Regras, recusas e como testar em
+[`whatsapp-por-integracao.md`](whatsapp-por-integracao.md).
+
 ## 2. O corpo — um dos dois identificadores, nunca os dois
 
 | Campo | Obrigatório | O que é |
@@ -115,6 +119,7 @@ conversa duplicados.
 | 409 | `idempotency_conflict` | ver a §4 |
 | 409 | `idempotency_in_progress` | ver a §4 |
 | 409 | `state_conflict` | `dispatch_mode: "institutional"` numa conversa encerrada, resolvida ou arquivada (`details.conversation_status`); também quando ela é encerrada entre a leitura e o envio — a mensagem fica `failed` com `error_code = conversation_closed` |
+| 403 | `channel_binding_required` / `channel_not_allowed` / `send_only_field_not_allowed` | token preso a número (`channel:<id>`) ou só de envio (`whatsapp:send`) — ver [`whatsapp-por-integracao.md`](whatsapp-por-integracao.md) |
 | 422 | `ambiguous_target` | `conversation_id` **e** `phone_number` no mesmo corpo |
 | 422 | `validation_error` | corpo inválido, telefone inválido, nenhum identificador; `channel_session_id` inexistente, de outra organização ou fora do ar — resposta única, com `details.campo: "channel_session_id"`, que não diz se a sessão existe em outra organização |
 | 422 | `validation_failed` | `dispatch_mode: "institutional"` com `phone_number`, sem `conversation_id` ou com `on_behalf_of_user_id` |

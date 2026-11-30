@@ -32,6 +32,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useT } from "@/hooks/i18n/useT";
+import { channelScope, SCOPE_WHATSAPP_SEND } from "@/lib/api/token-channel-binding";
+
+import { SendTokenChannelPicker } from "./SendTokenChannelPicker";
 
 /**
  * `mcp:read`/`mcp:write` faltavam nesta lista, e sem eles NENHUMA ferramenta
@@ -42,6 +45,9 @@ import { useT } from "@/hooks/i18n/useT";
  * escondia.
  */
 const SCOPES: { id: string; label: string }[] = [
+  // Berseba: send-only token pinned to one number (`lib/api/token-channel-binding.ts`). Checking
+  // it asks for the number below; the token can call `POST /api/v1/messages` and nothing else.
+  { id: SCOPE_WHATSAPP_SEND, label: "Enviar WhatsApp por integração (só envio)" },
   { id: "mcp:read", label: "Agentes de IA podem LER o CRM (MCP)" },
   { id: "mcp:write", label: "Agentes de IA podem AGIR no CRM (MCP)" },
   // Sem isto o token nasce como 'agent' e as ferramentas de nível gerente
@@ -120,6 +126,8 @@ export function ApiTokensClient() {
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<string[]>([]);
   const [expiresInDays, setExpiresInDays] = useState<string>("");
+  const [sendChannelId, setSendChannelId] = useState<string>("");
+  const sendsWhatsapp = scopes.includes(SCOPE_WHATSAPP_SEND);
   const [created, setCreated] = useState<CreatedApiToken | null>(null);
 
   const tokens = data?.data ?? [];
@@ -130,16 +138,21 @@ export function ApiTokensClient() {
       toast.error(t("Selecione ao menos um escopo."));
       return;
     }
+    if (sendsWhatsapp && !sendChannelId) {
+      toast.error(t("Escolha o número que vai enviar."));
+      return;
+    }
     try {
       const res = await create.mutateAsync({
         name,
-        scopes,
+        scopes: sendsWhatsapp ? [...scopes, channelScope(sendChannelId)] : scopes,
         expires_in_days: expiresInDays ? Number(expiresInDays) : undefined,
       });
       setCreated(res.data);
       setName("");
       setScopes([]);
       setExpiresInDays("");
+      setSendChannelId("");
       setCreateOpen(false);
     } catch {
       /* noop */
@@ -280,6 +293,9 @@ export function ApiTokensClient() {
                 ))}
               </div>
             </div>
+            {sendsWhatsapp ? (
+              <SendTokenChannelPicker value={sendChannelId} onChange={setSendChannelId} />
+            ) : null}
             <div className="space-y-2">
               <Label htmlFor="t-exp">{t("Expira em (dias) — opcional")}</Label>
               <Input

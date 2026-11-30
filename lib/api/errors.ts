@@ -8,6 +8,11 @@
  */
 
 export const ApiErrorCodes = {
+  // Berseba: server token pinned to WhatsApp numbers (`lib/api/token-channel-binding.ts`).
+  channel_binding_required: "channel_binding_required", // 403: `whatsapp:send` token without any `channel:` scope
+  channel_not_allowed: "channel_not_allowed", // 403: channel outside the token's pin (does not say whether it exists)
+  send_only_field_not_allowed: "send_only_field_not_allowed", // 403: a send-only token sent a field other than phone_number/body/type text/channel_session_id
+
   // 400 — body / params
   invalid_request: "invalid_request",
   numero_sem_whatsapp: "numero_sem_whatsapp", // 422: todas as grafias consultadas não têm conta

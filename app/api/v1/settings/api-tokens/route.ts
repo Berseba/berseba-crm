@@ -14,6 +14,7 @@ import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { createApiTokenSchema, validateRequest } from "@/lib/schemas";
+import { checkScopeShape, normalizeScopes, readChannelPin } from "@/lib/api/token-channel-binding";
 import { createClient } from "@/lib/supabase/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 
@@ -72,6 +73,44 @@ export async function POST(req: NextRequest): Promise<Response> {
     );
   }
 
+  // Berseba: `channel:<id>` pins the token to numbers of THIS organization, and `whatsapp:send`
+  // (send-only) must be pinned (`lib/api/token-channel-binding.ts`). Scopes without `channel:`
+  // are stored exactly as before.
+  const supabase = await createClient();
+  let scopes = input.scopes;
+  const pin = readChannelPin(scopes);
+  const shape = checkScopeShape(scopes);
+  if (shape) {
+    return fail(
+      "validation_failed",
+      shape.problem === "send_without_channel"
+        ? t("Escolha o número que vai enviar: o escopo whatsapp:send precisa estar ligado a um canal.")
+        : t("Escopo de canal inválido: use channel:<id do canal>."),
+      422,
+      { requestId, details: { campo: "scopes" } },
+    );
+  }
+  if (pin.pinned) {
+    // RLS of the session client AND the explicit organization filter: a channel of another
+    // organization is never found, and the answer does not say whether it exists elsewhere.
+    const { data: canais, error: erroDosCanais } = await supabase
+      .from("channel_sessions")
+      .select("id")
+      .eq("organization_id", activeOrg.orgId)
+      .in("id", pin.channelIds);
+    if (erroDosCanais) return fail("internal_error", erroDosCanais.message, 500, { requestId });
+    const encontrados = new Set(
+      ((canais ?? []) as { id: string }[]).map((c) => c.id.toLowerCase()),
+    );
+    if (pin.channelIds.some((id) => !encontrados.has(id))) {
+      return fail("validation_failed", t("Canal não encontrado nesta organização."), 422, {
+        requestId,
+        details: { campo: "scopes" },
+      });
+    }
+    scopes = normalizeScopes(scopes);
+  }
+
   const prefix = `dsk_${randomBytes(4).toString("hex")}`;
   const secret = randomBytes(32).toString("base64url");
   const plaintext = `${prefix}_${secret}`;
@@ -81,7 +120,6 @@ export async function POST(req: NextRequest): Promise<Response> {
     ? new Date(Date.now() + input.expires_in_days * 24 * 60 * 60 * 1000).toISOString()
     : null;
 
-  const supabase = await createClient();
   const { data: created, error: insErr } = await supabase
     .from("api_tokens")
     .insert({
@@ -91,7 +129,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       prefix,
       // bytea: pass as `\x<hex>` literal so PostgREST encodes correctly.
       token_hash: `\\x${tokenHash.toString("hex")}`,
-      scopes: input.scopes,
+      scopes,
       expires_at: expiresAt,
     })
     .select(SELECT_COLS)
@@ -116,7 +154,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     resourceType: "api_token",
     resourceId: created.id,
     requestId,
-    metadata: { name: input.name, prefix, scopes: input.scopes, expires_at: expiresAt },
+    metadata: { name: input.name, prefix, scopes, expires_at: expiresAt },
   });
 
   return ok(

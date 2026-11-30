@@ -102,8 +102,10 @@ describe("o guia do envio por telefone descreve o que a rota faz", () => {
   });
 
   it("o escopo exigido é o mesmo da autenticação de servidor", () => {
-    contemNoCodigo(ROTA, 'scope: "mcp:write"');
+    // Berseba: the route takes `mcp:write` OR the send-only `whatsapp:send` (an any-of list).
+    expect(ler(ROTA)).toMatch(/scope: (?:"mcp:write"|\["mcp:write", SCOPE_WHATSAPP_SEND\])/);
     prometeNoGuia("mcp:write");
+    prometeNoGuia("whatsapp:send");
   });
 
   it("a resolução da conversa é a função que o guia cita — não uma segunda regra", () => {

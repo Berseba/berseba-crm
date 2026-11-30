@@ -51,6 +51,10 @@ import { TEXTOS_AVISOS_DA_CENTRAL } from "./avisos-da-central";
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
 
 export const DICIONARIO: Traducoes = {
+  // Berseba: send-only WhatsApp token pinned to one number (settings/api-tokens).
+  "Enviar WhatsApp por integração (só envio)": { es: "Enviar WhatsApp por integración (solo envío)" },
+  "Escolha o número que vai enviar.": { es: "Elige el número que va a enviar." },
+  "O token só envia texto por este número. Ele não lê nem altera nada no CRM.": { es: "El token solo envía texto por este número. No lee ni modifica nada en el CRM." },
   // Berseba (9010): the partners' e-mail screen (app/app/emails).
   "Os e-mails dos sócios, ligados ao contato e ao negócio.": { es: "Los correos de los socios, vinculados al contacto y al negocio." },
   "Os e-mails das caixas conectadas, ligados ao contato e ao negócio. Só leitura: para responder, abra no Gmail.": { es: "Los correos de las casillas conectadas, vinculados al contacto y al negocio. Solo lectura: para responder, ábrelo en Gmail." },
