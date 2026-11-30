@@ -8,6 +8,41 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [2.24.0] — 2026-11-30
+
+### ⚠️ Requer atenção
+
+- **Sincronização com o DeskcommCRM v1.129.0 (vinha da v1.123.0)** O fornecedor pediu ação do operador nestas versões — leia antes de atualizar:
+
+  **v1.126.0**
+
+  - **Conversões de etapa do Google Ads usam o clique do próprio negócio** Se a sua organização envia conversões de etapa e tem **mais de uma conta do Google Ads cadastrada**, inclua `google_customer_id` no modelo de rastreamento ou no sufixo de URL de cada conta. Use os dez dígitos da conta que veicula o anúncio. Se o anúncio leva ao seu site, o botão deve repassar esse parâmetro junto com o identificador do clique ao link de rastreamento do CRM. O ajuste vale para cliques futuros. Com várias contas, negócios já abertos cujo clique não traz o ID da conta continuam sem enviar a conversão de etapa.
+
+  **v1.125.0**
+
+  - **Atualização recusa antes de encher o disco, retenção de backup obedece BACKUP_KEEP e imagens antigas são podadas sem prune -a** Quem atualiza por uma VPS apertada pode ver o update recusar com "Falta espaço em disco": é a guarda funcionando, nada foi parado nem baixado. Rode bash hostgator-setup-kit/backup.sh --podar e docker image prune -f --filter "until=168h", ou aumente o disco, e repita o update. Não use docker image prune -a nem docker system prune --volumes: o primeiro leva embora a imagem para a qual a volta automática iria, e o segundo apaga o volume com a sessão do WhatsApp e o banco. Quem quiser manter mais ou menos backups escreve BACKUP_KEEP no .env; quem não escrever nada continua com 14, como antes.
+
+### Adicionado
+
+- **E-mails do Gmail dos sócios no CRM, só leitura, ligados ao contato e ao negócio** Nova tela **E-mails** (só para administradores das organizações listadas em `GMAIL_INTAKE_ORG_IDS`). Cada sócio conecta o próprio Gmail com a permissão de só ler (`gmail.readonly`); só as caixas listadas em `GMAIL_INTAKE_ACCOUNTS` são aceitas. De 5 em 5 minutos o CRM lê os e-mails novos (na primeira vez, os últimos 14 dias), deixa de fora chats, spam, lixeira, promoções, redes sociais, fóruns e e-mails só entre a própria empresa, e liga cada e-mail ao contato cujo e-mail é o do cliente; contato criado depois também passa a ver os e-mails. A tela mostra as conversas dos últimos 30 dias com o contato, o negócio aberto e o link para abrir no Gmail; newsletters e avisos automáticos ficam de fora da lista. Nada é enviado, apagado ou marcado no Gmail. Na anonimização (LGPD) os e-mails da pessoa são apagados, e a cópia do titular os entrega. Desligado sem as duas variáveis: nenhuma consulta é feita.
+
+- **Todo e-mail chega ao contato e ao funil** Depois de cada leitura do Gmail dos sócios, cada e-mail é levado uma vez ao CRM. Quem escreveu (uma pessoa, não um aviso automático nem um "não responda") e ainda não era contato vira contato, com o nome do cabeçalho e o e-mail. Se não tem negócio aberto, ganha um no funil de entrada da organização, pela mesma regra de quem chega pelo WhatsApp, e com as mesmas exceções: contato bloqueado, pessoal, interno ou da equipe não abre negócio, e e-mail com mais de 14 dias também não. Todo e-mail de um contato com negócio aberto aparece na linha do tempo do negócio como **E-mail recebido** ou **E-mail enviado** (sem o texto da mensagem), e a última atividade do contato é atualizada. A mudança de etapa quando a reunião é marcada segue a regra de agenda do próprio funil.
+
+- **Fila "Precisa responder" com e-mail e WhatsApp juntos na tela E-mails** A tela **E-mails** abre com a fila **Precisa responder**: os clientes que escreveram por e-mail por último sem resposta de nenhum sócio (de qualquer caixa conectada, em qualquer conversa, como destinatário ou em cópia), um por endereço, e as conversas (WhatsApp, Instagram, Facebook, Telegram) que esperam uma pessoa, pela mesma regra da Operação do dia. A mais antiga vem primeiro, com o tempo de espera, o contato, o negócio aberto e o atalho para responder no Gmail ou abrir a conversa. E-mails automáticos e e-mails dos próprios sócios nunca entram na fila. Se a leitura falhar ou chegar ao limite, a tela avisa. Nenhuma tabela nova.
+
+- **Reunião pedida ou confirmada por mensagem vira proposta para criar na agenda com um clique** Nas organizações listadas em `MEETING_DETECTION_ORG_IDS`, de 5 em 5 minutos o CRM lê as mensagens novas dos clientes (e-mails recebidos e WhatsApp, últimos 3 dias) que falam de reunião e pergunta ao modelo padrão da organização se o cliente pede uma reunião ou confirma um horário, e para quando. Só as mensagens com palavras de reunião vão ao modelo (no máximo 20 por rodada), e cada chamada entra no orçamento e no registro de custo de IA da organização. A tela **E-mails** ganha a seção **Reuniões para confirmar**: o sócio confere e clica em **Criar na agenda** (vira um compromisso dele na Agenda do CRM, com o contato, e vai para o Google Agenda dele pela sincronização que já existe) ou **Descartar**. Nada é marcado sozinho. Mensagem em que o modelo não achou reunião fica registrada sem texto, para não ser lida de novo. Na anonimização (LGPD) as propostas da pessoa são apagadas, e a cópia do titular as entrega.
+
+### Alterado
+
+- **Sincronização com o DeskcommCRM v1.129.0 (vinha da v1.123.0)** O produto passa a incluir tudo o que o fornecedor lançou entre a v1.123.0 e a v1.129.0. As notas de cada versão estão nas releases dele:
+
+  - [v1.129.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.129.0)
+  - [v1.128.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.128.0)
+  - [v1.127.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.127.0)
+  - [v1.126.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.126.0)
+  - [v1.125.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.125.0)
+  - [v1.124.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.124.0)
+
 ## [2.23.3] — 2026-11-26
 
 ### Corrigido
@@ -9830,7 +9865,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/berseba/berseba-crm/compare/v2.23.3...HEAD
+[Não lançado]: https://github.com/berseba/berseba-crm/compare/v2.24.0...HEAD
+[2.24.0]: https://github.com/berseba/berseba-crm/compare/v2.23.3...v2.24.0
 [2.23.3]: https://github.com/berseba/berseba-crm/compare/v2.23.2...v2.23.3
 [2.23.2]: https://github.com/berseba/berseba-crm/compare/v2.23.1...v2.23.2
 [2.23.1]: https://github.com/berseba/berseba-crm/compare/v2.23.0...v2.23.1
