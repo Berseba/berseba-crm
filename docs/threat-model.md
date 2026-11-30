@@ -320,6 +320,32 @@ Superfície nova. Guia: [`integracao/mcp-oauth-por-contato.md`](integracao/mcp-o
 **Não feito nesta fatia (declarado):** o callback não reabre o turno; o `state` é guardado em
 claro como chave primária (o `code_verifier` é que prova a posse, e está cifrado).
 
+## 4.7 Send-only WhatsApp token pinned to a number (Berseba)
+
+New way in through an existing door. Guide: [`integracao/whatsapp-por-integracao.md`](integracao/whatsapp-por-integracao.md).
+Rules: `lib/api/token-channel-binding.ts`. `POST /api/v1/messages` was already in `lib/auth/public-paths.ts`
+and on `lib/api/auth-dual.ts`; it now takes `mcp:write` **or** `whatsapp:send` (the helper's
+`scope` accepts an any-of list; every other caller still passes one string and keeps the exact
+previous check).
+
+| Surface | Control | Test |
+|---|---|---|
+| A `whatsapp:send` token reaching other routes | every other bearer route asks for its own scope (`mcp:read`/`mcp:write`, `contacts:*`, `config:*`…) through `ensureScope`; `/api/mcp` asks `mcp:*` per tool. The send-only token carries none of them, and that is enforced, not hoped for: the creation API refuses `whatsapp:send` next to any scope other than `channel:<uuid>` (422, `checkScopeShape`), and the screen clears and locks the other scopes when it is checked | `lib/api/auth-dual.berseba.test.ts`, `lib/api/token-channel-binding.berseba.test.ts`, `app/api/v1/settings/api-tokens/route.channel-pin.berseba.test.ts`, `ApiTokensClient.berseba.test.tsx` |
+| Sending through another number of the same organization | `channel:<uuid>` scopes pin the token; a `channel_session_id` outside the pin is `403 channel_not_allowed` (same answer whether the id exists here, elsewhere or nowhere); absent, the only pinned channel is forced into the opener; `whatsapp:send` without a pin is `403 channel_binding_required`; a pinned number that is down is refused (422), never swapped | `lib/api/token-channel-binding.berseba.test.ts`, `app/api/v1/messages/route.channel-token.berseba.test.ts` |
+| A pin to a channel that cannot reach a phone (Telegram, site chat, Instagram/Facebook) or an archived one | refused at creation (`channelReachesPhone` over `PROVIDERS_DE_TELEFONE`, and `archived_at is null`, 422); the screen offers only phone channels | `token-channel-binding.berseba.test.ts`, `route.channel-pin.berseba.test.ts`, `SendTokenChannelPicker.berseba.test.tsx` |
+| A pin to a channel of another organization | refused at creation (`channel_sessions` read with the session client and `organization_id`, 422); at send time `openSharedContactConversation` reads the session with the token's `organization_id`, so a forged pin goes nowhere (422) | `route.channel-token.berseba.test.ts` |
+| A send-only token widening what it does | only `phone_number`, `body`, `type: "text"`, `dispatch_mode: "operational"`, `channel_session_id`; anything else (conversation, on-behalf-of, institutional, media, template, metadata, reply) is `403 send_only_field_not_allowed` before any effect | idem |
+| Volume / number ban | unchanged: 30/min per token, 600/min per organization, per-number pacing and daily cap of `lib/messaging/ritmo-do-envio-por-token.ts` | existing suites |
+
+**Known limits (declared):** the pin is enforced only on `POST /api/v1/messages`. A token
+created through the API with `mcp:write` and a `channel:` scope (without `whatsapp:send`, which
+cannot be mixed) keeps every other `mcp:write` door (MCP send tools, `open-with-contact`, media)
+unpinned; only the send-only token is pinned everywhere it can go, because it can go nowhere
+else. The mix rule lives in the creation API: a row written straight to `api_tokens` (SQL, not
+the API) is not checked. Creating a token needs `admin` of the organization, and the plain
+token is shown once; anyone holding it can send text to any phone number through that one
+number until it is revoked.
+
 ## 4. Perguntas para o responsável
 
 1. O `install.sh` garante `UPSTASH_REDIS_REST_URL`/`_TOKEN` populados em toda instalação?

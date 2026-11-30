@@ -100,8 +100,13 @@ export interface AuthDualOptions {
   resource: string;
   /** Rank mínimo exigido nos DOIS modos (salvo `tokenRole`). */
   role: Role;
-  /** Scope exigido do token. Rotas de escrita usam `mcp:write`. */
-  scope: string;
+  /**
+   * Scope exigido do token. Rotas de escrita usam `mcp:write`.
+   * Berseba: a list means ANY ONE of them (`POST /api/v1/messages` takes `mcp:write` or the
+   * send-only `whatsapp:send`, `lib/api/token-channel-binding.ts`). A plain string keeps the
+   * exact previous check and message; an empty list refuses every token.
+   */
+  scope: string | readonly string[];
   /**
    * Rank mínimo do TOKEN, quando a tool MCP da mesma escrita exige mais que a
    * sessão. Sem isto a rota REST vira atalho: o token que leva 403 pela tool
@@ -113,6 +118,17 @@ export interface AuthDualOptions {
    * modelo é deduzido do caminho real (`modeloDoCaminho`). Só o token de módulo lê este campo.
    */
   portaModelo?: string;
+}
+
+/** Berseba: "at least one of" for a scope list (a plain string still goes to `ensureScope`). */
+function ensureAnyScope(scopes: string[], required: readonly string[]): void {
+  if (!required.some((s) => scopes.includes(s))) {
+    throw new McpAuthError(
+      -32002,
+      403,
+      `Token missing required scope (one of: ${required.map((s) => `'${s}'`).join(", ")}).`,
+    );
+  }
 }
 
 /**
@@ -210,7 +226,8 @@ export async function resolveAuthDual(
     }
 
     try {
-      ensureScope(auth.scopes, scope);
+      if (typeof scope === "string") ensureScope(auth.scopes, scope);
+      else ensureAnyScope(auth.scopes, scope);
       ensureRole(papelDoBearer, tokenRole ?? role);
     } catch (err) {
       if (err instanceof McpAuthError) {

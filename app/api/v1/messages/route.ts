@@ -10,6 +10,11 @@ import { ESCOPO_MENSAGENS_INSTITUCIONAIS, tokenTemEscopo } from "@/lib/api/escop
 import { MODO_DE_ENVIO_INSTITUCIONAL } from "@/lib/messaging/modo-de-envio";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { resolveAuthDual } from "@/lib/api/auth-dual";
+import {
+  SCOPE_WHATSAPP_SEND,
+  conversationChannelAllowed,
+  decideTokenChannel,
+} from "@/lib/api/token-channel-binding";
 import { ApiErrorCodes } from "@/lib/api/errors";
 import { FRASES_DE_FALHA } from "@/lib/channels/frases-de-falha";
 import { chaveDaRequisicao, comIdempotencia, type DesfechoIdempotente } from "@/lib/api/idempotency";
@@ -196,7 +201,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     requestId,
     resource: "messages",
     role: "agent",
-    scope: "mcp:write",
+    // Berseba: or the send-only `whatsapp:send`, always pinned to a number — the rules are in
+    // `lib/api/token-channel-binding.ts` and are applied right after the body is validated.
+    scope: ["mcp:write", SCOPE_WHATSAPP_SEND],
   });
   if (!authz.ok) return authz.response;
   const { supabase, organizationId, actor, idioma } = authz;
@@ -240,6 +247,35 @@ export async function POST(req: NextRequest): Promise<Response> {
       { requestId, details: { campos: ["conversation_id", "phone_number"] } },
     );
   }
+
+  // Berseba: a token pinned to numbers (`channel:<id>` scopes) sends only through them, and a
+  // send-only token (`whatsapp:send`) sends only text by phone number. Decided before any effect
+  // (no rate-limit count, no conversation opened, no idempotency receipt), like the refusal above.
+  const canal = decideTokenChannel({ via: authz.via, scopes: authz.scopes, request: entrada });
+  if (canal.kind === "refused") {
+    return fail(canal.code, t(canal.message), canal.status, {
+      requestId,
+      ...(canal.details ? { details: canal.details } : {}),
+    });
+  }
+  if (canal.kind === "conversation" && entrada.conversation_id) {
+    // The token's organization filters the read: a conversation of another organization is not
+    // found here, passes on, and gets the handler's usual 404 — nothing about it is revealed.
+    const { data: conversa, error: erroDaConversa } = await createAdminClient()
+      .from("conversations")
+      .select("channel_session_id")
+      .eq("organization_id", organizationId)
+      .eq("id", entrada.conversation_id)
+      .maybeSingle();
+    if (erroDaConversa) {
+      return fail("internal_error", t("Não foi possível conferir o canal da conversa."), 500, { requestId });
+    }
+    const canalDaConversa = (conversa as { channel_session_id?: string | null } | null)?.channel_session_id;
+    if (conversa && !conversationChannelAllowed(canal.allowedChannelIds, canalDaConversa)) {
+      return fail("channel_not_allowed", t("Este token não pode enviar por este canal."), 403, { requestId });
+    }
+  }
+  const canalFixado = canal.kind === "pinned" ? canal.channelSessionId : undefined;
 
   // Idempotency-Key, quando vem, tem de ser UUID — mesma régua de
   // `message-templates` e do contrato (spec 01 §7.3). Chave malformada não vira
@@ -433,7 +469,8 @@ export async function POST(req: NextRequest): Promise<Response> {
       (await conversaDoTelefone({
         organizationId,
         telefone: entrada.phone_number ?? "",
-        canalEscolhido: entrada.channel_session_id,
+        // Berseba: a pinned token always opens the conversation on its own number.
+        canalEscolhido: canalFixado ?? entrada.channel_session_id,
         requestId,
         t,
       }));

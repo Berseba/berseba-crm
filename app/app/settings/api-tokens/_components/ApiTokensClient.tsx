@@ -32,6 +32,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useT } from "@/hooks/i18n/useT";
+import {
+  CHANNEL_SCOPE_PREFIX,
+  channelScope,
+  SCOPE_WHATSAPP_SEND,
+} from "@/lib/api/token-channel-binding";
+
+import { PinnedChannelBadge, SendTokenChannelPicker } from "./SendTokenChannelPicker";
 
 /**
  * `mcp:read`/`mcp:write` faltavam nesta lista, e sem eles NENHUMA ferramenta
@@ -42,6 +49,10 @@ import { useT } from "@/hooks/i18n/useT";
  * escondia.
  */
 const SCOPES: { id: string; label: string }[] = [
+  // Berseba: send-only token pinned to one number (`lib/api/token-channel-binding.ts`). Checking
+  // it clears and locks every other scope and asks for the number below; the token can call
+  // `POST /api/v1/messages` and nothing else (the creation API refuses any combination).
+  { id: SCOPE_WHATSAPP_SEND, label: "Enviar WhatsApp por integração (só envio)" },
   { id: "mcp:read", label: "Agentes de IA podem LER o CRM (MCP)" },
   { id: "mcp:write", label: "Agentes de IA podem AGIR no CRM (MCP)" },
   // Sem isto o token nasce como 'agent' e as ferramentas de nível gerente
@@ -120,6 +131,8 @@ export function ApiTokensClient() {
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<string[]>([]);
   const [expiresInDays, setExpiresInDays] = useState<string>("");
+  const [sendChannelId, setSendChannelId] = useState<string>("");
+  const sendsWhatsapp = scopes.includes(SCOPE_WHATSAPP_SEND);
   const [created, setCreated] = useState<CreatedApiToken | null>(null);
 
   const tokens = data?.data ?? [];
@@ -130,16 +143,21 @@ export function ApiTokensClient() {
       toast.error(t("Selecione ao menos um escopo."));
       return;
     }
+    if (sendsWhatsapp && !sendChannelId) {
+      toast.error(t("Escolha o número que vai enviar."));
+      return;
+    }
     try {
       const res = await create.mutateAsync({
         name,
-        scopes,
+        scopes: sendsWhatsapp ? [...scopes, channelScope(sendChannelId)] : scopes,
         expires_in_days: expiresInDays ? Number(expiresInDays) : undefined,
       });
       setCreated(res.data);
       setName("");
       setScopes([]);
       setExpiresInDays("");
+      setSendChannelId("");
       setCreateOpen(false);
     } catch {
       /* noop */
@@ -147,6 +165,12 @@ export function ApiTokensClient() {
   };
 
   const toggleScope = (s: string) => {
+    // Berseba: `whatsapp:send` travels alone. Checking it drops the other scopes; while it is
+    // checked the other buttons are disabled (and the creation API refuses the mix anyway).
+    if (s === SCOPE_WHATSAPP_SEND) {
+      setScopes((prev) => (prev.includes(s) ? [] : [s]));
+      return;
+    }
     setScopes((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]));
   };
 
@@ -196,11 +220,15 @@ export function ApiTokensClient() {
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-wrap gap-1">
-                      {tok.scopes.map((s) => (
-                        <Badge key={s} variant="secondary" className="text-xs">
-                          {s}
-                        </Badge>
-                      ))}
+                      {tok.scopes.map((s) =>
+                        s.startsWith(CHANNEL_SCOPE_PREFIX) ? (
+                          <PinnedChannelBadge key={s} scope={s} />
+                        ) : (
+                          <Badge key={s} variant="secondary" className="text-xs">
+                            {s}
+                          </Badge>
+                        ),
+                      )}
                     </div>
                   </TableCell>
                   <TableCell>
@@ -268,9 +296,11 @@ export function ApiTokensClient() {
                     type="button"
                     key={s.id}
                     onClick={() => toggleScope(s.id)}
+                    disabled={sendsWhatsapp && s.id !== SCOPE_WHATSAPP_SEND}
+                    aria-pressed={scopes.includes(s.id)}
                     title={t(s.label)}
                     aria-label={`${s.id} — ${t(s.label)}`}
-                    className={`rounded-md border px-2 py-1 text-xs ${
+                    className={`rounded-md border px-2 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-40 ${
                       scopes.includes(s.id) ? "border-primary bg-primary/10" : "border-border"
                     }`}
                   >
@@ -280,6 +310,9 @@ export function ApiTokensClient() {
                 ))}
               </div>
             </div>
+            {sendsWhatsapp ? (
+              <SendTokenChannelPicker value={sendChannelId} onChange={setSendChannelId} />
+            ) : null}
             <div className="space-y-2">
               <Label htmlFor="t-exp">{t("Expira em (dias) — opcional")}</Label>
               <Input

@@ -1,0 +1,179 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Token de envio por WhatsApp",
+    "subtitle": "Um token, uma organização, um número, só texto por telefone",
+    "output": "token-de-envio-por-whatsapp.html",
+    "quality_profile": "standard"
+  },
+  "lanes": [
+    {
+      "id": "emissao",
+      "label": "Emissão (admin da organização)"
+    },
+    {
+      "id": "regra",
+      "label": "Regra pura"
+    },
+    {
+      "id": "envio",
+      "label": "Envio (sistema parceiro)"
+    },
+    {
+      "id": "dados",
+      "label": "Banco"
+    },
+    {
+      "id": "retorno",
+      "label": "Laço de retorno"
+    }
+  ],
+  "mainPath": [
+    "tela",
+    "criacao",
+    "tokens",
+    "porta",
+    "binding",
+    "abridor",
+    "canais"
+  ],
+  "nodes": [
+    {
+      "id": "tela",
+      "label": "Configurações › API Tokens: whatsapp:send trava os outros escopos e pede o número (SendTokenChannelPicker, só PROVIDERS_DE_TELEFONE)",
+      "lane": "emissao"
+    },
+    {
+      "id": "criacao",
+      "label": "POST /api/v1/settings/api-tokens: checkScopeShape (sozinho, com canal) + canal da org, não arquivado, que disca telefone",
+      "lane": "emissao"
+    },
+    {
+      "id": "binding",
+      "label": "lib/api/token-channel-binding.ts: checkScopeShape, channelReachesPhone, decideTokenChannel",
+      "lane": "regra"
+    },
+    {
+      "id": "authdual",
+      "label": "lib/api/auth-dual.ts: escopo any-of (mcp:write ou whatsapp:send)",
+      "lane": "envio"
+    },
+    {
+      "id": "porta",
+      "label": "POST /api/v1/messages (porta por telefone, idempotência, ritmo por token e por número)",
+      "lane": "envio"
+    },
+    {
+      "id": "abridor",
+      "label": "openSharedContactConversation no canal fixado (nunca trocado por outro)",
+      "lane": "envio"
+    },
+    {
+      "id": "tokens",
+      "label": "api_tokens.scopes: whatsapp:send + channel:<uuid> (sem tabela nova)",
+      "lane": "dados"
+    },
+    {
+      "id": "canais",
+      "label": "channel_sessions da organização (provider, archived_at)",
+      "lane": "dados"
+    },
+    {
+      "id": "audit",
+      "label": "audit token.created (escopos, com o canal) e lista de tokens com o número do canal",
+      "lane": "retorno"
+    },
+    {
+      "id": "inbox",
+      "label": "Inbox do cliente: a conversa aberta no número do token; revogar na tela corta o envio",
+      "lane": "retorno"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "from": "tela",
+      "to": "criacao",
+      "label": "cria com whatsapp:send + channel:<id>"
+    },
+    {
+      "id": "e2",
+      "from": "criacao",
+      "to": "binding",
+      "label": "checkScopeShape / channelReachesPhone"
+    },
+    {
+      "id": "e3",
+      "from": "criacao",
+      "to": "canais",
+      "label": "lê o canal com organization_id e archived_at is null"
+    },
+    {
+      "id": "e4",
+      "from": "criacao",
+      "to": "tokens",
+      "label": "grava os escopos normalizados"
+    },
+    {
+      "id": "e5",
+      "from": "criacao",
+      "to": "audit",
+      "label": "token.created"
+    },
+    {
+      "id": "e6",
+      "from": "tokens",
+      "to": "authdual",
+      "label": "Bearer dsk_ → escopos"
+    },
+    {
+      "id": "e7",
+      "from": "authdual",
+      "to": "porta",
+      "label": "aceita mcp:write ou whatsapp:send"
+    },
+    {
+      "id": "e8",
+      "from": "porta",
+      "to": "binding",
+      "label": "decideTokenChannel (403/422 antes de qualquer efeito)"
+    },
+    {
+      "id": "e9",
+      "from": "porta",
+      "to": "abridor",
+      "label": "canalFixado"
+    },
+    {
+      "id": "e10",
+      "from": "abridor",
+      "to": "canais",
+      "label": "relê a sessão com organization_id"
+    },
+    {
+      "id": "e11",
+      "from": "abridor",
+      "to": "inbox",
+      "label": "mensagem aparece na conversa do número"
+    },
+    {
+      "id": "e12",
+      "from": "canais",
+      "to": "tela",
+      "label": "lista de números (só os que discam telefone)"
+    },
+    {
+      "id": "e13",
+      "from": "audit",
+      "to": "tela",
+      "label": "admin confere o número e revoga"
+    },
+    {
+      "id": "e14",
+      "from": "inbox",
+      "to": "tela",
+      "label": "envio errado → revogar o token"
+    }
+  ]
+}

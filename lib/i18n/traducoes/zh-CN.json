@@ -1,4 +1,13 @@
 {
+  "Enviar WhatsApp por integração (só envio)": "通过集成发送 WhatsApp（仅发送）",
+  "Escolha o número que vai enviar.": "选择用于发送的号码。",
+  "O token só envia texto por este número. Ele não lê nem altera nada no CRM.": "该令牌只能通过此号码发送文本，不能读取或修改 CRM 中的任何内容。",
+  "Nenhum número de WhatsApp conectado nesta organização.": "此组织未连接任何 WhatsApp 号码。",
+  "Escolha o número que vai enviar: o escopo whatsapp:send precisa estar ligado a um canal.": "请选择用于发送的号码：whatsapp:send 权限范围必须绑定到一个渠道。",
+  "O escopo whatsapp:send não pode ser combinado com outros escopos. Crie um token só para o envio.": "whatsapp:send 权限范围不能与其他权限范围组合。请创建一个仅用于发送的令牌。",
+  "Escopo de canal inválido: use channel:<id do canal>.": "渠道权限范围无效：请使用 channel:<渠道 ID>。",
+  "Canal não encontrado nesta organização.": "在此组织中未找到该渠道。",
+  "Este canal não envia por número de telefone. Escolha um número de WhatsApp.": "此渠道不能按电话号码发送。请选择一个 WhatsApp 号码。",
   "Contar a resposta pelo celular como resposta da equipe": "将手机回复计为团队回复",
   "Ligue se a equipe responde os clientes pelo celular. A conversa volta ao agente quando a última mensagem foi da equipe, pelo CRM ou pelo celular, e o prazo passou. Deixe desligado se o celular manda lembretes automáticos de outro sistema: eles contariam como resposta.": "如果团队通过手机回复客户，请开启。当最后一条消息来自团队（通过 CRM 或手机）且期限已过时，对话将交还给智能体。如果手机会发送其他系统的自动提醒，请保持关闭：这些提醒会被计为回复。",
   "Este produto não tem foto no catálogo. Vai só o texto.": "该产品在目录中没有照片。只发送文本。",
