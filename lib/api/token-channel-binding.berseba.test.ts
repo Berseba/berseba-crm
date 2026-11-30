@@ -7,8 +7,15 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  CHANNEL_PROVIDER_WACALLS,
+  PROVIDERS_DE_MENSAGEM,
+  PROVIDERS_DE_TELEFONE,
+} from "@/lib/channels/capabilities";
+
+import {
   CHANNEL_SCOPE_PREFIX,
   SCOPE_WHATSAPP_SEND,
+  channelReachesPhone,
   channelScope,
   checkScopeShape,
   conversationChannelAllowed,
@@ -246,6 +253,26 @@ describe("checkScopeShape / normalizeScopes (token creation)", () => {
     expect(checkScopeShape([SCOPE_WHATSAPP_SEND])).toEqual({ problem: "send_without_channel" });
   });
 
+  it("refuses whatsapp:send next to any scope that is not channel:", () => {
+    // mcp:read would read the CRM through /api/mcp; mcp:write would send through any number by
+    // the MCP tools, where the pin does not apply. The send-only token must stay send-only.
+    for (const extra of ["mcp:read", "mcp:write", "role:admin", "messages:on_behalf", "contacts:read"]) {
+      expect(checkScopeShape([...sendOnly(A), extra])).toEqual({
+        problem: "send_with_other_scopes",
+        scopes: [extra],
+      });
+    }
+    // Refused before the channel question: the combination is wrong whatever the pin.
+    expect(checkScopeShape([SCOPE_WHATSAPP_SEND, "mcp:read"])).toEqual({
+      problem: "send_with_other_scopes",
+      scopes: ["mcp:read"],
+    });
+  });
+
+  it("a channel scope without whatsapp:send is only checked for shape", () => {
+    expect(checkScopeShape(["mcp:write", channelScope(A)])).toBeNull();
+  });
+
   it("normalizes channel scopes to lowercase without repeats and keeps the rest in order", () => {
     expect(
       normalizeScopes([
@@ -255,5 +282,25 @@ describe("checkScopeShape / normalizeScopes (token creation)", () => {
         `channel:${A}`,
       ]),
     ).toEqual([SCOPE_WHATSAPP_SEND, `channel:${A}`, "role:manager"]);
+  });
+});
+
+describe("channelReachesPhone (which channel a send-only token may be pinned to)", () => {
+  it("accepts the providers that dial a number", () => {
+    expect(PROVIDERS_DE_TELEFONE.length).toBeGreaterThan(0);
+    for (const provider of PROVIDERS_DE_TELEFONE) {
+      expect(channelReachesPhone(provider)).toBe(true);
+    }
+  });
+
+  it("refuses channels without a phone, voice, unknown and missing providers", () => {
+    const withoutPhone = PROVIDERS_DE_MENSAGEM.filter(
+      (p) => !(PROVIDERS_DE_TELEFONE as readonly string[]).includes(p),
+    );
+    // Telegram, the site chat and the social networks: guard against an empty list.
+    expect(withoutPhone.length).toBeGreaterThanOrEqual(3);
+    for (const provider of [...withoutPhone, CHANNEL_PROVIDER_WACALLS, "novo", "", null, undefined]) {
+      expect(channelReachesPhone(provider)).toBe(false);
+    }
   });
 });

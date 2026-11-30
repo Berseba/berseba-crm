@@ -55,6 +55,12 @@ export const DICIONARIO: Traducoes = {
   "Enviar WhatsApp por integração (só envio)": { es: "Enviar WhatsApp por integración (solo envío)" },
   "Escolha o número que vai enviar.": { es: "Elige el número que va a enviar." },
   "O token só envia texto por este número. Ele não lê nem altera nada no CRM.": { es: "El token solo envía texto por este número. No lee ni modifica nada en el CRM." },
+  "Nenhum número de WhatsApp conectado nesta organização.": { es: "No hay ningún número de WhatsApp conectado en esta organización." },
+  "Escolha o número que vai enviar: o escopo whatsapp:send precisa estar ligado a um canal.": { es: "Elige el número que va a enviar: el alcance whatsapp:send debe estar vinculado a un canal." },
+  "O escopo whatsapp:send não pode ser combinado com outros escopos. Crie um token só para o envio.": { es: "El alcance whatsapp:send no se puede combinar con otros alcances. Crea un token solo para el envío." },
+  "Escopo de canal inválido: use channel:<id do canal>.": { es: "Alcance de canal no válido: usa channel:<id del canal>." },
+  "Canal não encontrado nesta organização.": { es: "Canal no encontrado en esta organización." },
+  "Este canal não envia por número de telefone. Escolha um número de WhatsApp.": { es: "Este canal no envía por número de teléfono. Elige un número de WhatsApp." },
   // Berseba (9010): the partners' e-mail screen (app/app/emails).
   "Os e-mails dos sócios, ligados ao contato e ao negócio.": { es: "Los correos de los socios, vinculados al contacto y al negocio." },
   "Os e-mails das caixas conectadas, ligados ao contato e ao negócio. Só leitura: para responder, abra no Gmail.": { es: "Los correos de las casillas conectadas, vinculados al contacto y al negocio. Solo lectura: para responder, ábrelo en Gmail." },

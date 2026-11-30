@@ -14,7 +14,14 @@ import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { createApiTokenSchema, validateRequest } from "@/lib/schemas";
-import { checkScopeShape, normalizeScopes, readChannelPin } from "@/lib/api/token-channel-binding";
+import {
+  SCOPE_WHATSAPP_SEND,
+  channelReachesPhone,
+  checkScopeShape,
+  normalizeScopes,
+  readChannelPin,
+} from "@/lib/api/token-channel-binding";
+import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
 import { createClient } from "@/lib/supabase/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 
@@ -74,8 +81,8 @@ export async function POST(req: NextRequest): Promise<Response> {
   }
 
   // Berseba: `channel:<id>` pins the token to numbers of THIS organization, and `whatsapp:send`
-  // (send-only) must be pinned (`lib/api/token-channel-binding.ts`). Scopes without `channel:`
-  // are stored exactly as before.
+  // (send-only) must be pinned and travel alone (`lib/api/token-channel-binding.ts`). Scopes
+  // without `channel:` and without `whatsapp:send` are stored exactly as before.
   const supabase = await createClient();
   let scopes = input.scopes;
   const pin = readChannelPin(scopes);
@@ -85,7 +92,9 @@ export async function POST(req: NextRequest): Promise<Response> {
       "validation_failed",
       shape.problem === "send_without_channel"
         ? t("Escolha o número que vai enviar: o escopo whatsapp:send precisa estar ligado a um canal.")
-        : t("Escopo de canal inválido: use channel:<id do canal>."),
+        : shape.problem === "send_with_other_scopes"
+          ? t("O escopo whatsapp:send não pode ser combinado com outros escopos. Crie um token só para o envio.")
+          : t("Escopo de canal inválido: use channel:<id do canal>."),
       422,
       { requestId, details: { campo: "scopes" } },
     );
@@ -93,20 +102,44 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (pin.pinned) {
     // RLS of the session client AND the explicit organization filter: a channel of another
     // organization is never found, and the answer does not say whether it exists elsewhere.
-    const { data: canais, error: erroDosCanais } = await supabase
-      .from("channel_sessions")
-      .select("id")
-      .eq("organization_id", activeOrg.orgId)
-      .in("id", pin.channelIds);
+    // An archived channel is gone for the product (`lib/channels/archived.ts`), so it is not
+    // found either.
+    const base = () =>
+      supabase
+        .from("channel_sessions")
+        .select("id, provider")
+        .eq("organization_id", activeOrg.orgId)
+        .in("id", pin.channelIds);
+    const { data: canais, error: erroDosCanais } = await queryTolerantToMissingArchived(
+      () => base().is(ARCHIVED_AT, null),
+      () => base(),
+    );
     if (erroDosCanais) return fail("internal_error", erroDosCanais.message, 500, { requestId });
-    const encontrados = new Set(
-      ((canais ?? []) as { id: string }[]).map((c) => c.id.toLowerCase()),
+    const encontrados = new Map(
+      ((canais ?? []) as { id: string; provider: string | null }[]).map((c) => [
+        c.id.toLowerCase(),
+        c.provider,
+      ]),
     );
     if (pin.channelIds.some((id) => !encontrados.has(id))) {
       return fail("validation_failed", t("Canal não encontrado nesta organização."), 422, {
         requestId,
         details: { campo: "scopes" },
       });
+    }
+    // The send-only token sends by phone number: Telegram, the site chat and Instagram/Facebook
+    // cannot dial one, so a pin to them would never deliver. The channel is of this organization,
+    // so naming the reason reveals nothing.
+    if (
+      scopes.includes(SCOPE_WHATSAPP_SEND) &&
+      pin.channelIds.some((id) => !channelReachesPhone(encontrados.get(id)))
+    ) {
+      return fail(
+        "validation_failed",
+        t("Este canal não envia por número de telefone. Escolha um número de WhatsApp."),
+        422,
+        { requestId, details: { campo: "scopes" } },
+      );
     }
     scopes = normalizeScopes(scopes);
   }

@@ -32,6 +32,8 @@
  * The decision is a pure function so every branch is tested without a database.
  */
 
+import { PROVIDERS_DE_TELEFONE } from "@/lib/channels/capabilities";
+
 /** The send-only scope. Offered on the API Tokens screen as "Enviar WhatsApp por integração". */
 export const SCOPE_WHATSAPP_SEND = "whatsapp:send";
 /** Prefix of the scopes that pin a token to channel sessions. */
@@ -204,20 +206,38 @@ export function conversationChannelAllowed(
 }
 
 export type ScopeShapeProblem =
-  { problem: "malformed_channel"; scopes: string[] } | { problem: "send_without_channel" };
+  | { problem: "malformed_channel"; scopes: string[] }
+  | { problem: "send_without_channel" }
+  | { problem: "send_with_other_scopes"; scopes: string[] };
 
 /**
  * What the token creation route refuses before touching the database: a `channel:` scope that is
- * not a uuid, and `whatsapp:send` without any channel. Whether each channel belongs to the
- * organization is the route's question (it needs the database).
+ * not a uuid, `whatsapp:send` without any channel, and `whatsapp:send` next to any scope that is
+ * not `channel:`. The last one is what makes "send-only" true: `whatsapp:send` + `mcp:read` would
+ * read the whole CRM through `/api/mcp`, and `whatsapp:send` + `mcp:write` would send through any
+ * number by the MCP tools, `open-with-contact` and the media route, where the pin does not apply.
+ * Whether each channel belongs to the organization is the route's question (it needs the database).
  */
 export function checkScopeShape(scopes: readonly string[]): ScopeShapeProblem | null {
   const pin = readChannelPin(scopes);
   if (pin.malformed.length > 0) return { problem: "malformed_channel", scopes: pin.malformed };
-  if (scopes.includes(SCOPE_WHATSAPP_SEND) && pin.channelIds.length === 0) {
-    return { problem: "send_without_channel" };
-  }
+  if (!scopes.includes(SCOPE_WHATSAPP_SEND)) return null;
+  const others = scopes.filter(
+    (s) => s !== SCOPE_WHATSAPP_SEND && !s.startsWith(CHANNEL_SCOPE_PREFIX),
+  );
+  if (others.length > 0) return { problem: "send_with_other_scopes", scopes: others };
+  if (pin.channelIds.length === 0) return { problem: "send_without_channel" };
   return null;
+}
+
+/**
+ * The channel reaches a phone number (`PROVIDERS_DE_TELEFONE`: the WhatsApp connections that
+ * dial a number). Telegram, the site chat and Instagram/Facebook carry messages
+ * but cannot dial a number, so a token pinned to one of them could never deliver. Unknown or
+ * missing provider answers `false` (fail closed: the pin is refused, nothing is sent).
+ */
+export function channelReachesPhone(provider: string | null | undefined): boolean {
+  return (PROVIDERS_DE_TELEFONE as readonly string[]).includes(provider ?? "");
 }
 
 /**

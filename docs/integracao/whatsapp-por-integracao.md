@@ -16,12 +16,19 @@
 
 Quem administra o CRM do cliente emite o token em **Configurações › API Tokens › Criar token**:
 
-1. marca **`whatsapp:send` · Enviar WhatsApp por integração (só envio)**, e nenhum outro escopo;
-2. escolhe o **número de WhatsApp** que vai enviar (a lista mostra os números da organização);
+1. marca **`whatsapp:send` · Enviar WhatsApp por integração (só envio)**. A tela desmarca e trava
+   os outros escopos: o token de envio não leva nenhum outro, e a API de criação recusa a mistura
+   (`422`);
+2. escolhe o **número de WhatsApp** que vai enviar (a lista mostra só os números da organização que
+   discam telefone; Telegram, chat do site, Instagram e Facebook ficam de fora, e a API também os
+   recusa);
 3. copia o `dsk_…` — ele aparece **uma vez só**.
 
 O token guarda dois escopos: `whatsapp:send` e `channel:<id do número>`. O CRM confere, ao criar,
-que o número é **desta organização**; ao enviar, confere de novo. Com esse token:
+que o número é **desta organização**, não está arquivado e envia por telefone; ao enviar, confere de
+novo. Na lista de tokens, o escopo `channel:<id>` aparece com o nome e o telefone do número: é ali
+que se confere que o token está no número certo, e é dali que sai o id, caso o sistema parceiro
+peça um "ID do canal" (o campo é opcional: sem ele, o CRM usa o número do token). Com esse token:
 
 | Pode | Não pode |
 |---|---|
