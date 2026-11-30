@@ -469,6 +469,16 @@ export function AgendaInterativa({
       });
   }, [desenhados, pendenteDuracao, remarcar, t, poeOtimismo, tiraOtimismo, recusaDe]);
 
+  // Esc fecha a pergunta da duração sem gravar, como o botão Cancelar.
+  React.useEffect(() => {
+    if (!pendenteDuracao) return;
+    const aoTeclar = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPendenteDuracao(null);
+    };
+    window.addEventListener("keydown", aoTeclar);
+    return () => window.removeEventListener("keydown", aoTeclar);
+  }, [pendenteDuracao]);
+
   const pendenteDuracaoAlvo = pendenteDuracao
     ? agendamentos.find((a) => a.id === pendenteDuracao.id)
     : undefined;
@@ -494,7 +504,7 @@ export function AgendaInterativa({
 
   return (
     <div className={cn("flex min-h-0 flex-col gap-2", className)}>
-      {horarios?.google_cobertura_parcial && <p role="status" className="text-xs text-warning">{t("Ocupação do Google ainda não verificada neste período.")}</p>}
+      {horarios?.google_cobertura_parcial && <p role="status" className="text-xs text-warning">{t("Ocupação da agenda externa ainda não verificada neste período.")}</p>}
       {tipos.length > 1 && (
         <div
           data-testid="tipo-da-grade"
