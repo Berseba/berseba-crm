@@ -1613,7 +1613,7 @@ recriar_o_proxy() {
 
 # ── O rollback dos pins de versão (#1955, critério 4) ───────────────────────
 #
-# `gravar_imagens` troca os OITO pins de versão do `.env` ANTES de baixar
+# `gravar_imagens` troca os NOVE pins de versão do `.env` (os oito do CRM + o do WAHA) ANTES de baixar
 # qualquer coisa, e o `update.sh` exporta as quatro imagens por cima. Daí em
 # diante, TODO `docker compose up -d` usa o endereço da versão NOVA — inclusive
 # o da volta, o do gatilho de saída e o do `up -d` manual que o dono roda
@@ -1624,7 +1624,7 @@ recriar_o_proxy() {
 # arquivo E reexporta as variáveis, porque o compose prefere o ambiente ao
 # `.env` — restaurar só o arquivo seria rollback no papel, com o ambiente ainda
 # apontando para a versão que falhou.
-CHAVES_DE_VERSAO="APP_IMAGE APP_PULL_POLICY WORKER_IMAGE WORKER_PULL_POLICY SCHEDULER_IMAGE SCHEDULER_PULL_POLICY VOICE_AGENT_IMAGE VOICE_AGENT_PULL_POLICY"
+CHAVES_DE_VERSAO="APP_IMAGE APP_PULL_POLICY WORKER_IMAGE WORKER_PULL_POLICY SCHEDULER_IMAGE SCHEDULER_PULL_POLICY VOICE_AGENT_IMAGE VOICE_AGENT_PULL_POLICY WAHA_IMAGE"
 SNAPSHOT_DE_VERSAO=".deskcomm-env-antes-do-update"
 
 armar_rollback_de_versao() {  # armar_rollback_de_versao <envfile>

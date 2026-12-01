@@ -871,8 +871,8 @@ step "Baixando a versão nova do app e reiniciando"
 # antigo grava só `APP_IMAGE`, e o worker fica seguindo um canal móvel.
 PIN_FALTANDO_ANTES="$(pin_incompleto .env)"
 
-# O snapshot que torna o rollback possível (#1955, critério 4): os OITO pins de
-# versão do `.env` ANTES de gravar os novos. É a última janela em que a versão
+# O snapshot que torna o rollback possível (#1955, critério 4): os NOVE pins de
+# versão do `.env` (os oito do CRM + `WAHA_IMAGE`) ANTES de gravar os novos. É a última janela em que a versão
 # anterior ainda está escrita — depois de `gravar_imagens` + dos `export` logo
 # abaixo, TODO `up -d` seguinte (inclusive o da volta e o do gatilho de saída)
 # já aponta para a versão nova. É por isso que a instalação da issue terminou

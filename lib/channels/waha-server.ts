@@ -14,6 +14,20 @@ export interface WahaServerCapabilities {
   multipleSessions: "supported" | "unsupported" | "unknown";
 }
 
+const MEASURED_MULTIPLE_SESSIONS_FROM = "2026.7.2";
+
+/** `YYYY.M.P` >= mínimo, comparando número a número; formato desconhecido nunca passa. */
+function wahaVersionAtLeast(version: string | undefined, minimum: string): boolean {
+  const parse = (v: string) => (/^\d+\.\d+\.\d+$/.test(v) ? v.split(".").map(Number) : null);
+  const have = version ? parse(version) : null;
+  const want = parse(minimum);
+  if (!have || !want) return false;
+  for (let i = 0; i < 3; i++) {
+    if (have[i] !== want[i]) return have[i] > want[i];
+  }
+  return true;
+}
+
 export function describeWahaServer(input: unknown): WahaServerCapabilities {
   const parsed = serverIdentity.safeParse(input);
   const facts = parsed.success ? parsed.data : {};
@@ -21,8 +35,12 @@ export function describeWahaServer(input: unknown): WahaServerCapabilities {
     version: facts.version ?? null,
     engine: facts.engine ?? null,
     tier: facts.tier ?? null,
-    // Prova local qa-waha-core: somente duas SCAN_QR_CODE, sem pairing/envio.
-    // Nenhuma combinação não medida recebe bloqueio por tier ou idade.
-    multipleSessions: facts.version === "2026.7.2" && facts.engine === "NOWEB" ? "supported" : "unknown",
+    // Prova local qa-waha-core (2026.7.2): somente duas SCAN_QR_CODE, sem pairing/envio.
+    // Vale da versão medida em diante, no motor NOWEB; nenhuma combinação não
+    // medida recebe bloqueio por tier ou idade.
+    multipleSessions:
+      facts.engine === "NOWEB" && wahaVersionAtLeast(facts.version, MEASURED_MULTIPLE_SESSIONS_FROM)
+        ? "supported"
+        : "unknown",
   };
 }
