@@ -8,6 +8,12 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [2.25.0] — 2026-12-01
+
+### Adicionado
+
+- **Token de integração que só envia WhatsApp, por um número** Em **Configurações › API Tokens**, o escopo novo **Enviar WhatsApp por integração (só envio)** pede o número de WhatsApp que vai enviar e não se combina com nenhum outro escopo (a tela trava os outros e a API recusa a mistura). A lista mostra só números que discam telefone, e o token aparece na lista com o nome e o telefone do número. O token criado assim só consegue enviar texto por telefone (`POST /api/v1/messages`) e só por aquele número: outro número da organização, conversa, mídia, template, envio em nome de alguém ou qualquer outra rota do CRM são recusados. Serve para o sistema de um parceiro mandar lembretes pelo número do cliente sem acesso a mais nada. Revogar o token na mesma tela corta o envio na hora. Os tokens que já existem não mudam.
+
 ## [2.24.0] — 2026-11-30
 
 ### ⚠️ Requer atenção
@@ -9865,7 +9871,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/berseba/berseba-crm/compare/v2.24.0...HEAD
+[Não lançado]: https://github.com/berseba/berseba-crm/compare/v2.25.0...HEAD
+[2.25.0]: https://github.com/berseba/berseba-crm/compare/v2.24.0...v2.25.0
 [2.24.0]: https://github.com/berseba/berseba-crm/compare/v2.23.3...v2.24.0
 [2.23.3]: https://github.com/berseba/berseba-crm/compare/v2.23.2...v2.23.3
 [2.23.2]: https://github.com/berseba/berseba-crm/compare/v2.23.1...v2.23.2
