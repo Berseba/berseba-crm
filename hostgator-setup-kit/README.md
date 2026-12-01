@@ -385,6 +385,30 @@ backup), uma connection string com `require` passa a verificar a cadeia — e um
 comandos falharem fechado. Sem `sslmode` na string, vale o padrão da libpq (`prefer`), que não
 verifica certificado — e isso não muda.
 
+## WhatsApp caiu com "Connection Failure": a versão do WhatsApp Web
+
+Quando o WhatsApp deixa de aceitar a versão do WhatsApp Web embutida na imagem do WAHA, **todas**
+as sessões vão para `FAILED` ao mesmo tempo, e o log do `waha` mostra `Connection Failure` logo
+depois de `logging in`. O número continua pareado; o que falta é anunciar uma versão atual. Isso
+se faz com UMA chave no `.env` (nunca editando o compose, que o `update.sh` recria a cada
+atualização e rollback):
+
+```bash
+# a versão atual é 2.3000.<client_revision>; sem os cabeçalhos de navegador o sw.js não traz o número
+curl -s -A "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" -H "Sec-Fetch-Dest: serviceworker" -H "Sec-Fetch-Mode: no-cors" -H "Sec-Fetch-Site: same-origin" https://web.whatsapp.com/sw.js | grep -o 'client_revision[^0-9]*[0-9]*'
+```
+
+```bash
+# no .env do projeto (formato x.y.z; esta imagem do WAHA não aceita `auto-web`)
+WAHA_NOWEB_WA_VERSION=2.3000.1056616254
+```
+
+Depois, recrie só o `waha` com os mesmos arquivos de compose da instalação
+(`docker compose -f docker-compose.prod.yml up -d waha`, mais o `-f` do Traefik ou do
+single-server se a sua usa). As sessões voltam sozinhas, sem QR. Vazia ou ausente, a chave deixa
+a versão da imagem (o normal), e um valor mais antigo que o da imagem é ignorado pelo WAHA: depois
+que a imagem for atualizada, um valor velho não atrapalha.
+
 ## Suporte
 
 Problemas comuns e como resolver estão no `CLAUDE.md` (seção "Quando der problema").

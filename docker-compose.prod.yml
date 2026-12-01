@@ -306,6 +306,17 @@ services:
       # Reconectar. True retoma as que já existiam — não reloga, não pede QR.
       # Default do WAHA é False.
       WHATSAPP_RESTART_ALL_SESSIONS: "${WHATSAPP_RESTART_ALL_SESSIONS:-True}"
+      # Berseba: the WhatsApp Web version the NOWEB engine announces, from `.env`.
+      # Empty (the default) keeps the version built into the WAHA image. On
+      # 30/11/2026 WhatsApp started refusing the one built into 2026.7.2
+      # ("Connection Failure" right after "logging in") and every session went
+      # FAILED; setting a current x.y.z here brings them back. It must come from
+      # `.env`, never from an edit to this file: `update.sh` checks out the new
+      # release and recreates waha with exactly what is listed here (a key that
+      # is only in `.env` never reaches the container). A value older than the
+      # image's own version is ignored by WAHA, so a stale one is harmless after
+      # an image bump. How to read the current version: .env.hostgator.example.
+      WAHA_NOWEB_WA_VERSION: ${WAHA_NOWEB_WA_VERSION:-}
     volumes:
       - waha-data:/app/.sessions          # sessões pareadas (QR) — perder = re-parear
       - waha-media:/app/.media

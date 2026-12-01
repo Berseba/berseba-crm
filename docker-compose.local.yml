@@ -145,6 +145,9 @@ services:
       WHATSAPP_DEFAULT_ENGINE: NOWEB
       WAHA_DASHBOARD_ENABLED: "true"
       WHATSAPP_RESTART_ALL_SESSIONS: "True"
+      # Berseba: same knob as docker-compose.prod.yml (WhatsApp Web version the
+      # NOWEB engine announces; empty keeps the image's built-in one).
+      WAHA_NOWEB_WA_VERSION: ${WAHA_NOWEB_WA_VERSION:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
