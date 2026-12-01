@@ -8,6 +8,350 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [2.25.0] — 2026-12-01
+
+### Adicionado
+
+- **Token de integração que só envia WhatsApp, por um número** Em **Configurações › API Tokens**, o escopo novo **Enviar WhatsApp por integração (só envio)** pede o número de WhatsApp que vai enviar e não se combina com nenhum outro escopo (a tela trava os outros e a API recusa a mistura). A lista mostra só números que discam telefone, e o token aparece na lista com o nome e o telefone do número. O token criado assim só consegue enviar texto por telefone (`POST /api/v1/messages`) e só por aquele número: outro número da organização, conversa, mídia, template, envio em nome de alguém ou qualquer outra rota do CRM são recusados. Serve para o sistema de um parceiro mandar lembretes pelo número do cliente sem acesso a mais nada. Revogar o token na mesma tela corta o envio na hora. Os tokens que já existem não mudam.
+
+## [2.24.0] — 2026-11-30
+
+### ⚠️ Requer atenção
+
+- **Sincronização com o DeskcommCRM v1.129.0 (vinha da v1.123.0)** O fornecedor pediu ação do operador nestas versões — leia antes de atualizar:
+
+  **v1.126.0**
+
+  - **Conversões de etapa do Google Ads usam o clique do próprio negócio** Se a sua organização envia conversões de etapa e tem **mais de uma conta do Google Ads cadastrada**, inclua `google_customer_id` no modelo de rastreamento ou no sufixo de URL de cada conta. Use os dez dígitos da conta que veicula o anúncio. Se o anúncio leva ao seu site, o botão deve repassar esse parâmetro junto com o identificador do clique ao link de rastreamento do CRM. O ajuste vale para cliques futuros. Com várias contas, negócios já abertos cujo clique não traz o ID da conta continuam sem enviar a conversão de etapa.
+
+  **v1.125.0**
+
+  - **Atualização recusa antes de encher o disco, retenção de backup obedece BACKUP_KEEP e imagens antigas são podadas sem prune -a** Quem atualiza por uma VPS apertada pode ver o update recusar com "Falta espaço em disco": é a guarda funcionando, nada foi parado nem baixado. Rode bash hostgator-setup-kit/backup.sh --podar e docker image prune -f --filter "until=168h", ou aumente o disco, e repita o update. Não use docker image prune -a nem docker system prune --volumes: o primeiro leva embora a imagem para a qual a volta automática iria, e o segundo apaga o volume com a sessão do WhatsApp e o banco. Quem quiser manter mais ou menos backups escreve BACKUP_KEEP no .env; quem não escrever nada continua com 14, como antes.
+
+### Adicionado
+
+- **E-mails do Gmail dos sócios no CRM, só leitura, ligados ao contato e ao negócio** Nova tela **E-mails** (só para administradores das organizações listadas em `GMAIL_INTAKE_ORG_IDS`). Cada sócio conecta o próprio Gmail com a permissão de só ler (`gmail.readonly`); só as caixas listadas em `GMAIL_INTAKE_ACCOUNTS` são aceitas. De 5 em 5 minutos o CRM lê os e-mails novos (na primeira vez, os últimos 14 dias), deixa de fora chats, spam, lixeira, promoções, redes sociais, fóruns e e-mails só entre a própria empresa, e liga cada e-mail ao contato cujo e-mail é o do cliente; contato criado depois também passa a ver os e-mails. A tela mostra as conversas dos últimos 30 dias com o contato, o negócio aberto e o link para abrir no Gmail; newsletters e avisos automáticos ficam de fora da lista. Nada é enviado, apagado ou marcado no Gmail. Na anonimização (LGPD) os e-mails da pessoa são apagados, e a cópia do titular os entrega. Desligado sem as duas variáveis: nenhuma consulta é feita.
+
+- **Todo e-mail chega ao contato e ao funil** Depois de cada leitura do Gmail dos sócios, cada e-mail é levado uma vez ao CRM. Quem escreveu (uma pessoa, não um aviso automático nem um "não responda") e ainda não era contato vira contato, com o nome do cabeçalho e o e-mail. Se não tem negócio aberto, ganha um no funil de entrada da organização, pela mesma regra de quem chega pelo WhatsApp, e com as mesmas exceções: contato bloqueado, pessoal, interno ou da equipe não abre negócio, e e-mail com mais de 14 dias também não. Todo e-mail de um contato com negócio aberto aparece na linha do tempo do negócio como **E-mail recebido** ou **E-mail enviado** (sem o texto da mensagem), e a última atividade do contato é atualizada. A mudança de etapa quando a reunião é marcada segue a regra de agenda do próprio funil.
+
+- **Fila "Precisa responder" com e-mail e WhatsApp juntos na tela E-mails** A tela **E-mails** abre com a fila **Precisa responder**: os clientes que escreveram por e-mail por último sem resposta de nenhum sócio (de qualquer caixa conectada, em qualquer conversa, como destinatário ou em cópia), um por endereço, e as conversas (WhatsApp, Instagram, Facebook, Telegram) que esperam uma pessoa, pela mesma regra da Operação do dia. A mais antiga vem primeiro, com o tempo de espera, o contato, o negócio aberto e o atalho para responder no Gmail ou abrir a conversa. E-mails automáticos e e-mails dos próprios sócios nunca entram na fila. Se a leitura falhar ou chegar ao limite, a tela avisa. Nenhuma tabela nova.
+
+- **Reunião pedida ou confirmada por mensagem vira proposta para criar na agenda com um clique** Nas organizações listadas em `MEETING_DETECTION_ORG_IDS`, de 5 em 5 minutos o CRM lê as mensagens novas dos clientes (e-mails recebidos e WhatsApp, últimos 3 dias) que falam de reunião e pergunta ao modelo padrão da organização se o cliente pede uma reunião ou confirma um horário, e para quando. Só as mensagens com palavras de reunião vão ao modelo (no máximo 20 por rodada), e cada chamada entra no orçamento e no registro de custo de IA da organização. A tela **E-mails** ganha a seção **Reuniões para confirmar**: o sócio confere e clica em **Criar na agenda** (vira um compromisso dele na Agenda do CRM, com o contato, e vai para o Google Agenda dele pela sincronização que já existe) ou **Descartar**. Nada é marcado sozinho. Mensagem em que o modelo não achou reunião fica registrada sem texto, para não ser lida de novo. Na anonimização (LGPD) as propostas da pessoa são apagadas, e a cópia do titular as entrega.
+
+### Alterado
+
+- **Sincronização com o DeskcommCRM v1.129.0 (vinha da v1.123.0)** O produto passa a incluir tudo o que o fornecedor lançou entre a v1.123.0 e a v1.129.0. As notas de cada versão estão nas releases dele:
+
+  - [v1.129.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.129.0)
+  - [v1.128.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.128.0)
+  - [v1.127.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.127.0)
+  - [v1.126.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.126.0)
+  - [v1.125.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.125.0)
+  - [v1.124.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.124.0)
+
+## [2.23.3] — 2026-11-26
+
+### Corrigido
+
+- **A IA do salão remarca e cancela a visita inteira e vê 60 dias de agendamentos** Uma visita de várias etapas no avec (por exemplo, lavagem, corte e secagem no mesmo dia) ia sempre para a equipe quando a cliente pedia para remarcar ou cancelar. Agora a IA cancela todas as etapas da visita, e remarca a visita inteira: marca primeiro o novo horário e só depois cancela o antigo. Se algo falhar no meio, ela passa para a equipe dizendo exatamente o que ficou no avec. Mudar o horário dentro do mesmo dia continua com a equipe. A consulta dos agendamentos da cliente passou de 14 para 60 dias à frente.
+
+## [2.23.2] — 2026-11-26
+
+### Corrigido
+
+- **Lista de espera do salão aparece na página do CRM** O cartão **Lista de espera do salão** não aparecia em **Ver tudo em CRM**: a tela só abria pelo endereço direto. Agora aparece ali para as organizações que usam o avec, como no menu.
+
+## [2.23.1] — 2026-11-22
+
+### Corrigido
+
+- **A publicação da imagem volta a sair para a organização Berseba** A conferência do BUILD_ID, que chegou com a sincronização da v1.123.0, montava o nome da imagem com "Berseba" em maiúscula, e o Docker recusa maiúscula. A 2.23.0 não chegou a ser publicada por isso; esta versão traz o mesmo conteúdo, já publicado.
+
+## [2.23.0] — 2026-11-22
+
+### ⚠️ Requer atenção
+
+- **Sincronização com o DeskcommCRM v1.123.0 (vinha da v1.118.0)** O fornecedor pediu ação do operador nestas versões — leia antes de atualizar:
+
+  **v1.123.0**
+
+  - **SENTRY_DSN vazio deixa de ligar o Sentry do projeto; o aceite passa a ser o token comunidade** Quem já havia aceitado a telemetria tem `SENTRY_DSN=""` no `.env`, e vazio agora desliga. Rodar o `update.sh` (uma vez, como de costume) converte a chave para `SENTRY_DSN=comunidade` e o envio continua; quem não roda nada simplesmente para de enviar. Não descomente a linha da telemetria no `.env.hostgator.example`: chave vazia deixou de ser consentimento.
+  - **Na véspera e no dia do feriado nacional, o agente volta a marcar nos horários livres da Agenda** Desde a v1.100.0, o agente recusava marcar compromisso na véspera e no dia do feriado
+    nacional. A partir desta versão, com a opção "Não atender em feriado nacional" desligada
+    (o padrão), ele passa a oferecer os horários que aparecem livres na Agenda nesse dia. Se
+    a sua empresa fecha em feriado nacional, antes de atualizar ligue essa opção no agente,
+    junto de "Só atender em horário de funcionamento", ou bloqueie o dia na Agenda.
+
+  **v1.121.0**
+
+  - **API de serviços devolve código, e não frase, no motivo da recusa** Se a sua integração compara as frases de `error.details` ao cadastrar ou alterar serviços,
+    passe a comparar os códigos. Quem usa só a tela do CRM não precisa fazer nada.
+
+### Alterado
+
+- **Sincronização com o DeskcommCRM v1.123.0 (vinha da v1.118.0)** O produto passa a incluir tudo o que o fornecedor lançou entre a v1.118.0 e a v1.123.0. As notas de cada versão estão nas releases dele:
+
+  - [v1.123.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.123.0)
+  - [v1.122.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.122.0)
+  - [v1.121.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.121.0)
+  - [v1.120.1](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.120.1)
+  - [v1.120.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.120.0)
+  - [v1.119.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.119.0)
+
+## [2.22.0] — 2026-11-20
+
+### Adicionado
+
+- **Mais números para o painel de BI da Berseba** A área de leitura do banco usada pelo painel de metas da Berseba ganha cinco consultas novas, só com números da organização da Berseba: negócios novos por dia (por origem e por plano), conversas de WhatsApp por dia (quantas tiveram mensagem do cliente, quantas foram novas e quantas a equipe ou a IA respondeu), reuniões por dia (marcadas, realizadas, faltas e canceladas), as conversas que agora esperam resposta (quantas, a espera mais antiga e quantas passam de uma hora) e o tempo até a primeira resposta por dia (mediana e p90, em minutos). Nada de nomes, telefones ou texto de mensagens. O mesmo usuário de banco só de leitura enxerga as novas consultas e passa a aceitar até 6 conexões ao mesmo tempo (antes 2). As consultas de conversas mostram os últimos 400 dias. A atualização refaz essa área depois de atualizar o banco, como já fazia.
+
+## [2.21.0] — 2026-11-20
+
+### ⚠️ Requer atenção
+
+- **Sincronização com o DeskcommCRM v1.118.0 (vinha da v1.102.0)** O fornecedor pediu ação do operador nestas versões — leia antes de atualizar:
+
+  **v1.118.0**
+
+  - **A IA só lê o campo personalizado que o funil marcou como legível** Campo personalizado que já existia, sem a marca, deixa de ir ao modelo até ser
+    marcado. Ao atualizar, abra CRM → Ver tudo em CRM → Etapas do funil (seção
+    "Preparar a venda") e, no fim de cada campo do negócio, marque "A IA pode ler
+    este campo" nos campos que o agente pode usar no atendimento; os demais seguem
+    só no card. Nada a instalar: a definição do campo mora no próprio funil.
+
+    Contribuição de @webtecnica (#4684, #4669).
+
+  **v1.113.0**
+
+  - **Transferir a conversa leva o negócio aberto e devolve a conversa ao número em que o cliente falou** Negócios transferidos antes desta versão ficaram com quem saiu da conversa,
+    porque a escrita era pulada em silêncio. Depois de atualizar, vale conferir os
+    negócios abertos das conversas que trocaram de dono nas últimas semanas e
+    reatribuir o responsável pelo próprio card, quando ele não for a pessoa que
+    atende hoje. Não há nada a instalar nem a configurar: a correção do banco entra
+    junto com a atualização.
+
+    Contribuição de @webtecnica (#4530).
+
+  - **IA › Execuções e o Custo da IA voltam a mostrar os dados da organização** Rodar a atualização da instalação aplica a policy de leitura — é ela que devolve
+    as execuções e o custo das chamadas que já estão gravadas. Não há nada a
+    configurar nem a reinstalar, e nenhum dado é apagado. Se a tela continuar vazia
+    depois de atualizar, confira em IA › Execuções se o filtro de período está
+    apertado antes de abrir um chamado.
+
+    Contribuição de @webtecnica (#4539).
+
+  - **Follow-up por nicho passa a casar também com a etiqueta que está no contato** Nada a fazer nas campanhas nem nos fluxos por nicho: eles passam a escolher o ramo certo sozinhos, inclusive com os cards criados antes da atualização. Vale conferir os fluxos que usam «não tem a etiqueta»: o contato marcado agora conta como etiquetado, e a negação deixa de valer para ele — que é o que a tela sempre descreveu.
+
+    Contribuição de @webtecnica (#4644).
+
+  **v1.105.0**
+
+  - **Salvar outra configuração da instalação não reabre mais o cadastro fechado por SIGNUP_MODE** A atualização não corrige uma instalação que já foi reaberta assim. Se você usa `SIGNUP_MODE=so_convite` e alguma vez salvou o comportamento, o molde de IA ou os destinos internos, abra **Cadastro** no painel da instalação, confira a chave e ligue **Cadastro apenas por convite** de novo.
+  - **O follow-up automático escolhe o agente pelo número da conversa** Se a organização tem mais de um número, confira que quem atende cada fluxo de follow-up atende no número onde o fluxo deve rodar: publicado naquele número, ou membro/fallback do roteador ativo daquele número. Fluxo que antes disparava no número errado deixa de disparar, e o ajuste é publicar o agente no número certo, apontar o fluxo para o agente daquele número ou incluí-lo no roteador ativo.
+
+  **v1.104.0**
+
+  - **Condição de regra sobre as colunas de CPF responde só se estão preenchidas** Vale só para quem escreveu uma condição dessas com outro operador; sem isso, não há
+    nada a fazer.
+
+    - Regra que comparava o valor dessas colunas deixa de disparar. Para saber se a
+      ficha tem CPF, use "está preenchido".
+  - **As respostas da API de contatos dizem só se há CPF** Vale só para quem integra com a API de contatos ou escreveu um modelo de mensagem
+    com essas colunas; sem isso, não há nada a fazer.
+
+    - Integração que lia `cpf_hash` para saber se a ficha tem CPF passa a ler `cpf_available`.
+    - Integração que usava `cpf_hash` para localizar a ficha de uma pessoa passa a buscar
+      com `GET /api/v1/contacts?search=` e os 11 dígitos do CPF.
+    - Modelo de mensagem que citava `contact.cpf_hash` ou `contact.cpf_encrypted` sai com
+      esse trecho em branco.
+
+### Adicionado
+
+- **Lista de espera do salão no avec, com encaixe automático pelo WhatsApp** Nova tela **Lista de espera do salão** (só para organizações que usam o avec) e nova ferramenta `avec_waitlist` da assistente. Quando não há o horário que a cliente quer, a assistente oferece o mais próximo e, se ela preferir esperar (ou quiser adiantar um horário que já tem), coloca na lista com serviço, profissional, dias e faixa de horário. De 10 em 10 minutos, e logo depois de a assistente cancelar ou remarcar algo, o sistema procura vaga no avec para a fila, na ordem da lista: a primeira cliente para quem a vaga serve recebe a oferta no WhatsApp, com prazo para responder; durante o prazo a assistente não oferece esse horário a mais ninguém. No SIM, a assistente marca e confirma no avec (e cancela o horário antigo, quando era para adiantar). Sem resposta no prazo, ou com um não, a vaga vai para a próxima, e quem recusou não recebe a mesma vaga de novo. A equipe vê a fila, adiciona, sobe, desce, remove e procura vaga na hora; o gestor liga a lista e escolhe os prazos. Desligada, nada acontece. As mensagens respeitam a janela de envio do número. Na anonimização (LGPD) as inscrições da pessoa são apagadas, e a cópia do titular as entrega.
+
+- **MCP — filtro por etiqueta em crm_list_leads e a nova leitura crm_list_lead_events** A ferramenta `crm_list_leads` aceita `tag`: lista só os negócios que têm aquela etiqueta exata (por exemplo `plano-enterprise`). A nova ferramenta de leitura `crm_list_lead_events` recebe até 100 negócios e uma data e devolve, em ordem, quando cada um recebeu um toque (toque registrado ou WhatsApp enviado ao contato), quando o contato respondeu e quando uma reunião foi marcada, com o canal. Mensagens contam uma vez por negócio e por dia (a primeira). Não traz o texto das mensagens, nomes nem telefones, e só enxerga os negócios da organização do token. Na tela do agente de IA, ela faz parte do pacote "Passar para um humano"; dentro de uma conversa, o agente só vê os negócios do contato daquela conversa.
+
+- **A cobrança da parcela gerada pelo Mirae chega à aluna pelo WhatsApp** Quando o Mirae gera a cobrança de uma parcela do plano, ele pode pedir ao CRM que mande o link de pagamento à aluna pelo WhatsApp. A assistente escreve uma mensagem curta, em nome do estúdio, com o valor, o vencimento e o link exatamente como vieram do Mirae; ela não muda nenhum deles, não negocia e não fala de saúde.
+
+  Com o envio automático dos lembretes do Mirae ligado na organização, a cobrança sai sozinha, pelas mesmas regras de qualquer mensagem da assistente (horário de envio, ritmo, opt-out, atendimento humano). No modo padrão ela vira um rascunho para a equipe aprovar. Ao contrário dos outros lembretes, a cobrança não é segurada por outro retorno já marcado para a mesma pessoa, e também não segura a confirmação de uma aula. Um link que não seja do Asaas, uma data inválida ou um valor inválido são recusados.
+
+### Alterado
+
+- **Sincronização com o DeskcommCRM v1.118.0 (vinha da v1.102.0)** O produto passa a incluir tudo o que o fornecedor lançou entre a v1.102.0 e a v1.118.0. As notas de cada versão estão nas releases dele:
+
+  - [v1.118.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.118.0)
+  - [v1.117.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.117.0)
+  - [v1.116.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.116.0)
+  - [v1.115.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.115.0)
+  - [v1.114.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.114.0)
+  - [v1.113.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.113.0)
+  - [v1.112.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.112.0)
+  - [v1.111.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.111.0)
+  - [v1.110.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.110.0)
+  - [v1.109.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.109.0)
+  - [v1.108.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.108.0)
+  - [v1.107.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.107.0)
+  - [v1.106.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.106.0)
+  - [v1.105.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.105.0)
+  - [v1.104.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.104.0)
+  - [v1.103.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.103.0)
+
+## [2.20.0] — 2026-11-18
+
+### Adicionado
+
+- **Lembretes do Mirae viram mensagem escrita pela assistente** O Mirae pode pedir ao CRM uma mensagem para a aluna a partir de um lembrete da agenda: a confirmação da avaliação inicial ou da primeira aula, um dia antes, ou um lembrete de "mensagem no WhatsApp" da equipe. A assistente escreve o texto com as próprias palavras, a partir do pedido da equipe e da conversa; nada sai de texto pronto.
+
+  Por padrão a mensagem vira um rascunho da assistente na conversa, que alguém da equipe aprova, edita ou descarta. A organização pode escolher que as confirmações saiam sozinhas: elas passam pelas mesmas regras de qualquer mensagem da assistente (horário de envio, ritmo, mensagens repetidas, opt-out, atendimento humano), e fora do horário esperam a próxima abertura. Logo antes de escrever, o CRM confere no Mirae se a avaliação ou a aula continua marcada naquele dia e hora; se foi cancelada ou mudou, nada sai. A assistente também não manda nada quando a conversa mostra que a pessoa já confirmou, pediu para não receber mensagens ou mudou o agendamento. Contato bloqueado nunca recebe; quem tem um retorno da assistente já marcado também não recebe a segunda mensagem.
+
+  Para ligar o envio automático numa organização, quem opera a instalação grava `organizations.settings.mirae_reminder_delivery = "auto"` (`"draft"` é o padrão; `"off"` desliga).
+
+### Corrigido
+
+- **Agenda Mirae: a confirmação de horário e os valores do estúdio deixam de ser barrados como promessa sem prova** O revisor de promessas da assistente só aceitava como prova o acervo, o catálogo e a agenda avec. Com a agenda Mirae (Fiore Pilates), a confirmação logo depois de marcar ("Prontinho, sua avaliação está marcada…"), os horários livres oferecidos e os valores dos planos podiam ser barrados como promessa inventada, e a mensagem não saía. Agora o que a agenda Mirae respondeu no próprio atendimento (marcação, remarcação, agendamentos da pessoa, horários livres, planos e regras) conta como prova. Só vale a resposta de sucesso do sistema; nada do que a assistente escreve vira prova.
+
+## [2.19.0] — 2026-11-18
+
+### Adicionado
+
+- **Registrar toque no negócio e contagem diária para as metas da Berseba** O card do negócio ganha o botão "Registrar toque", logo acima da linha do tempo: quem atende escolhe o canal (e-mail, LinkedIn, WhatsApp ou telefonema), escreve uma anotação se quiser, e o toque entra na linha do tempo como "Toque registrado". O botão aparece para atendentes, gestores e administradores. O banco passa a ter uma área de leitura própria para o painel de metas da Berseba, com as contas novas, os toques e as reuniões do dia dos negócios marcados com a etiqueta `plano-enterprise` da organização da Berseba, só em números, e um usuário de banco que só lê essa área. Esse usuário nasce sem senha: até alguém definir uma, ninguém entra com ele. A atualização refaz essa área depois de atualizar o banco; se não conseguir, avisa e segue.
+
+## [2.18.0] — 2026-11-18
+
+### Adicionado
+
+- **Agenda avec: a assistente confirma a presença da cliente** Nova ferramenta `avec_confirm` para o salão Mayara Morales: quando a cliente responde que vem ("confirmo") à mensagem da véspera, a assistente marca como Confirmado, no avec, todos os horários dela naquele dia, como o botão "Confirmar" do avec fazia. A confirmação conta como prova de agenda, então o "Confirmado!" da assistente não é barrado como horário inventado. Só aparece para a organização do salão.
+
+## [2.17.1] — 2026-11-17
+
+### Corrigido
+
+- **Agenda avec: a busca de horário respeita "depois das 17h" e "até as 10h"** Quando a cliente pedia um horário "depois das 17h", a assistente ordenava pelos horários mais próximos de 17h e podia oferecer 16h30. A busca de horários da agenda avec ganhou dois filtros opcionais, `depois_de` e `ate`, que deixam de fora o que começa antes ou depois do limite pedido. O texto da ferramenta também deixou de trazer um exemplo com o nome da profissional: a oferta é feita com dia, data e hora.
+
+## [2.17.0] — 2026-11-13
+
+### Adicionado
+
+- **Ligar com a Bia, pelo card do lead** O card do lead ganha o botão "Ligar com a Bia". Com dois cliques, a Bia, a assistente de voz da Berseba, liga para o WhatsApp do contato. Quando a ligação termina, o resumo e o próximo passo aparecem na linha do tempo do lead. Se o lead está num funil de Cold Call, ele muda de etapa pelas mesmas regras do botão de resultado do Cold Call, e a ligação conta como uma tentativa na fila. O botão só aparece nas empresas em que a Voz está ligada. Para ligar, configure `VOZ_API_URL`, `VOZ_API_KEY` e `VOZ_API_ORG_IDS` (o id de uma organização) no `.env`. Sem essas variáveis, nada muda.
+
+## [2.16.0] — 2026-11-12
+
+### Adicionado
+
+- **Limite de idade do histórico que o agente de IA lê, por empresa** Cada empresa pode ter um limite, em horas, para o histórico da conversa que o agente de IA lê. Com o limite ligado, o agente ignora as mensagens enviadas mais de tantas horas antes da última mensagem da pessoa. Isso vale também para conversas que nunca foram encerradas, em que antes ele podia repetir assuntos de dias atrás. A última mensagem da pessoa sempre entra. Sem o limite configurado, nada muda. Por enquanto o limite é ajustado pelo suporte, não por uma tela.
+
+## [2.15.0] — 2026-11-12
+
+### Adicionado
+
+- **Gestação informada ao marcar aula avulsa e horários fixos no Atos** Na RBCOR, a assistente passa a informar ao Atos que a pessoa está grávida também quando marca uma aula avulsa ou cria horários fixos de TotalPass ou Wellhub, como já fazia na primeira vivência. Ela só informa quando a própria pessoa disse isso na conversa. Essa informação não fica no registro de auditoria.
+
+## [2.14.0] — 2026-11-12
+
+### Adicionado
+
+- **Ferramentas de leitura da agenda do Atos para a RBCOR** A assistente da RBCOR passa a ter duas ferramentas de leitura da agenda do Atos Clínicas: ver até 12 horários de aula com vaga, já com as regras do estúdio e do plano da aluna, e ver as próximas aulas da aluna da conversa, sempre pelo telefone do contato. Elas não marcam nada: a vaga é informação e quem confirma a aula continua sendo a recepção. As ferramentas só existem para as organizações configuradas na instalação e só entram em uso quando alguém as liga na tela do agente; para as demais empresas nada muda. Quando o Atos não consegue responder, o agente passa a conversa para a recepção com um resumo do que falta fazer.
+
+- **Ferramentas de gravação da agenda do Atos para a RBCOR** A assistente da RBCOR passa a ter ferramentas para mexer na agenda do Atos Clínicas: desmarcar uma aula ou avisar falta (dizendo se a aluna tem direito a reposição), remarcar, marcar a reposição, marcar uma aula pontual, marcar a primeira vivência de quem vai entrar num plano da RBCOR, com cadastro no Atos, e criar os horários fixos semanais de quem vem pelo TotalPass ou pelo Wellhub. Desmarcar vale sempre para uma aula, nunca para o plano: cancelamento de plano continua com a equipe. Antes de gravar, a assistente confirma com a aluna os dias e o horário e, no fim, lembra a política de faltas. As consultas de horários e de aulas passam a trazer o código de cada horário e de cada aula, que essas ferramentas usam. As ferramentas de gravação só entram em uso quando alguém as liga uma a uma na tela do agente, e só existem para as organizações configuradas na instalação. Quando o horário acabou de ser ocupado, a assistente busca outro; quando a regra do estúdio não permite, ela explica a regra; em qualquer outra falha, ou se o Atos não confirmar a gravação, a conversa passa para a recepção com um resumo do que conferir.
+
+- **Gerente e administrador podem editar ou apagar uma mensagem enviada pela IA** Na conversa, quem é gerente ou administrador agora vê "Editar mensagem" e "Apagar para todos" também nas mensagens que o agente de IA enviou. Assim dá para corrigir uma resposta errada da IA depois que ela saiu, do mesmo jeito que o atendente já faz com as próprias mensagens: editar só texto e só nos primeiros 15 minutos, apagar para todos enquanto o WhatsApp aceitar, e só nos canais que permitem (WhatsApp). Atendentes continuam sem esses botões nas mensagens da IA, e mensagens de automação seguem sem edição. O registro de auditoria passa a dizer que a mensagem alterada era da IA, sem guardar o texto.
+
+## [2.13.0] — 2026-11-05
+
+### Adicionado
+
+- **A resposta pelo celular pode contar como resposta da equipe na devolução ao agente** Em Configurações › Atendimento, com "Devolver ao agente sozinho" ligado, há uma opção nova: "Contar a resposta pelo celular como resposta da equipe". Ligada, a conversa que está com uma pessoa volta ao agente de IA quando a última mensagem foi da equipe, pelo CRM ou pelo celular, e o prazo passou. Antes, só a resposta pelo CRM e o encerramento contavam, e quem atende pelo celular via as conversas presas com a pessoa. A opção vem desligada: deixe assim se o celular manda lembretes automáticos de outro sistema, porque eles contariam como resposta. Para quem não liga a opção nada muda.
+
+### Corrigido
+
+- **A IA sabe quais mensagens foram dela e quais foram da equipe** No histórico que a IA lê antes de responder, cada mensagem enviada passa a dizer quem a escreveu: a própria IA, uma pessoa da equipe (pelo CRM ou pelo celular) ou uma automação (lembrete, campanha, aviso). Antes, tudo o que saía do número aparecia para a IA como fala dela. Em quem atende pelo mesmo número da equipe, isso fazia a IA continuar uma oferta, uma cobrança ou uma renovação que a equipe tinha começado, como se fosse dela. A IA continua respondendo todas as conversas como antes; só passa a saber o que foi dito por quem.
+
+## [2.12.0] — 2026-11-05
+
+### ⚠️ Requer atenção
+
+- **Sincronização com o DeskcommCRM v1.102.0 (vinha da v1.99.0)** O fornecedor pediu ação do operador nestas versões — leia antes de atualizar:
+
+  **v1.100.0**
+
+  - **Contato do tipo Fornecedor não entra mais no rodízio automático** Quem usa o tipo Fornecedor para um contato que é atendimento de verdade passa a
+    não recebê-lo pelo rodízio: a conversa fica sem dono até alguém atribuí-la à
+    mão. No modo "Só os seus", o atendente não a vê enquanto ela estiver sem dono.
+    Nada muda para quem nunca marcou o tipo — o padrão do contato é Cliente. Crédito: @webtecnica (#3942).
+- **Sincronização com o DeskcommCRM v1.99.0 (vinha da v1.87.0)** O fornecedor pediu ação do operador nestas versões — leia antes de atualizar:
+
+  **v1.98.0**
+
+  - **Conta, recorrência, lançamento manual e parcela de honorários gravam na moeda da organização** A API do catálogo do financeiro (`POST` e `PATCH` em `/api/v1/financeiro/catalogo/contas`) deixa de ler o campo `currency` do corpo. Uma integração que criava conta em moeda diferente da organização passa a ter a conta na moeda da organização, sem erro, porque o campo é ignorado. Também não dá mais para trocar a moeda de uma conta existente por essa rota. Se a sua integração dependia disso, ajuste antes de atualizar.
+
+    As respostas de lançamentos e de parcelas de honorários passam a trazer o campo `currency`.
+
+    Contribuição de @webtecnica (#3459).
+
+  **v1.97.0**
+
+  - **Campos de seleção passam a gravar a opção do funil, não o texto cru** Se uma integração sua (pela API) ou o agente de IA grava num campo do tipo "Lista de uma escolha", "Lista de várias escolhas" ou "Lista pesquisável" (sem "permitir valor novo") um valor que não está entre as opções cadastradas no funil, essa escrita passa a ser recusada com o erro `custom_field_value_not_in_list`, e nada é gravado. Antes de atualizar, cadastre no funil as opções que faltam ou ajuste a integração.
+
+    O valor que casa com uma opção é gravado pelo valor dela (`sp`, não `São Paulo`): se a sua integração lê o campo de volta esperando o texto que enviou, ela passa a receber o valor da opção. Numa lista de várias escolhas, o texto `casa, apartamento` passa a ser gravado como lista (`["casa","apto"]`).
+
+    Formulários de captação não são recusados: o valor fora da lista entra como veio.
+
+  **v1.91.0**
+
+  - **A trava de número novo passa a segurar os retornos automáticos até você liberar o número na Central** Se algum número seu ainda não cumpre essas condições (em geral, o que começou a enviar há menos de 31 dias), os retornos automáticos dele param depois da atualização e esperam na fila, sem se perder. Abra a **Central**, procure o aviso "Número novo aguardando liberação (go-live)" e marque como resolvido quando o número estiver pronto para disparar. Nenhum arquivo precisa ser editado.
+
+  **v1.88.0**
+
+  - **As execuções de IA mostram o provedor configurado no painel** Antes, modelo com barra no nome era registrado como OpenRouter; gasto e teto não mudam. Medido por @eduardosuruagy (#3098) e corrigido por @webtecnica (#3185).
+
+  - **A recusa da inscrição de push aparece na tela, e o interruptor não fica ligado mentindo** Quando o servidor ou o navegador recusa a inscrição, o interruptor desliga e a tela diz o motivo. Sem as chaves VAPID, ele fica ligado e o aviso da página explica. Contribuição de @webtecnica (#3157, #3164).
+
+  - **O restore do backup só diz que deu certo quando confere que os dados voltaram** O `restore.sh` compara, tabela por tabela, as linhas que o backup declara com as do banco; se não bater, para e diz qual tabela, o esperado e o achado. Segue usando a conta de banco da atualização. Conserto de @webtecnica, a partir do problema encontrado por @apoenondigitalmarketing numa VPS real (#2381).
+
+  - **Especialista de um roteador de intenções publica sem número próprio** Atende quando o roteador for ativado. Contribuição de @lucivan212 (#3284).
+
+  - **A instalação atrás de Traefik volta a conferir que a rota do Supabase chegou ao serviço de login** O fim do instalador reprova, com mensagem clara, quando `/auth/v1/*` no seu domínio cai no sistema em vez do serviço de login; sem resposta (certificado ainda saindo), só avisa. Nada muda em instalações no ar nem no proxy padrão. Crédito: @webtecnica.
+
+  - **Transferir a conversa leva o negócio aberto do contato, e assumir dá dono ao negócio sem responsável** Com mais de um negócio aberto visível, nada muda; vale a visibilidade de quem transfere (na padrão, de atendente para atendente o negócio não vai junto; vai quando transfere gerente ou administrador, ou com "todos veem tudo"), e assumir nunca tira o card de um colega nem de um agente de IA. A troca gera `lead.assigned` e o aviso "Lead atribuído a você": se a sua integração escuta `lead.assigned`, ela passa a recebê-lo também nas transferências do Inbox. Refs #3177.
+
+  - **O turno adiado pelo horário do agente não conta roteamento duas vezes** Contribuição de @webtecnica (#3215).
+
+  - **A segunda trava das receitas prontas volta a conferir as tabelas** A primeira trava não mudou. Nada muda para quem usa. Contribuição de @paulolimajr77 (#3203).
+
+  - **Um PDF recebido no WhatsApp não derruba mais o worker** Desde a 1.83.0 a leitura de PDF saiu do processo separado e podia reiniciar o worker, interrompendo respostas e acendendo o alerta "fila de eventos parada"; ela volta a rodar à parte. Contribuição de @Gervanno (#3186).
+
+### Adicionado
+
+- **O Mirae lê o funil de entrada do estúdio** O Mirae passa a ler, com o token de integração do CRM (permissão de leitura), os negócios de um funil num intervalo de datas e a lista de funis com suas etapas. É isso que permite ao Mirae mostrar o funil de ponta a ponta, do primeiro contato até a matrícula. Para cada negócio vão só a etapa, a situação (aberto, ganho ou perdido), o motivo da perda, a origem e a campanha, o telefone, as datas da última mensagem recebida e enviada e o link do card no CRM. Nome, e-mail, CPF, texto das mensagens, campos personalizados e etiquetas nunca saem. Contatos marcados como pessoais ficam de fora, e um token só enxerga a própria empresa. Para quem não usa o Mirae nada muda.
+
+- **Avaliação, presença, falta e matrícula no Mirae movem o card no CRM** O Mirae passa a avisar o CRM quando a avaliação é marcada, quando a pessoa vem ou falta, e quando ela se matricula. O CRM então leva o card dessa pessoa para a etapa que o estúdio escolheu para cada um desses momentos (por exemplo "Avaliação feita", "Faltou" e "Matriculada"), com as mesmas regras de quem move o card pela tela: campos obrigatórios, motivo de ganho e de perda, histórico na linha do tempo e registro de auditoria. A pessoa é reconhecida pelo telefone. O Mirae nunca cria contato nem card, e contatos pessoais ficam de fora. Só a matrícula reabre um card perdido, já como ganho. Para usar, o token de integração do CRM guardado no Mirae precisa da permissão de escrita e do papel de atendente. Para quem não usa o Mirae nada muda.
+
+### Alterado
+
+- **Sincronização com o DeskcommCRM v1.102.0 (vinha da v1.99.0)** O produto passa a incluir tudo o que o fornecedor lançou entre a v1.99.0 e a v1.102.0. As notas de cada versão estão nas releases dele:
+
+  - [v1.102.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.102.0)
+  - [v1.101.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.101.0)
+  - [v1.100.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.100.0)
+
+- **Sincronização com o DeskcommCRM v1.99.0 (vinha da v1.87.0)** O produto passa a incluir tudo o que o fornecedor lançou entre a v1.87.0 e a v1.99.0. As notas de cada versão estão nas releases dele:
+
+  - [v1.99.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.99.0)
+  - [v1.98.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.98.0)
+  - [v1.97.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.97.0)
+  - [v1.96.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.96.0)
+  - [v1.95.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.95.0)
+  - [v1.94.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.94.0)
+  - [v1.93.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.93.0)
+  - [v1.92.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.92.0)
+  - [v1.91.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.91.0)
+  - [v1.90.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.90.0)
+  - [v1.89.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.89.0)
+  - [v1.88.0](https://github.com/melgarafael/DeskcommCRM/releases/tag/v1.88.0)
+
+### Corrigido
+
+- **A confirmação de um agendamento feito pela IA não é mais barrada como promessa** Quando a IA marca ou remarca um horário no avec e em seguida confirma para a cliente ("Prontinho, seu horário está marcado…"), a revisão de promessas passa a ver o agendamento que o sistema acabou de gravar e deixa a confirmação sair. O mesmo vale quando a IA consulta e informa um horário que a cliente já tem. Antes, ela tratava essa confirmação como um horário prometido sem comprovação, barrava todas as tentativas e a cliente ficava sem resposta, mesmo com o horário já marcado. Além disso, se a revisão de promessas barrar todas as respostas de um atendimento e nenhuma mensagem sair, a conversa passa para a equipe com o aviso de transferência, em vez de ficar em silêncio.
+
 ## [2.11.0] — 2026-10-30
 
 ### Adicionado
@@ -9527,7 +9871,25 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/berseba/berseba-crm/compare/v2.11.0...HEAD
+[Não lançado]: https://github.com/berseba/berseba-crm/compare/v2.25.0...HEAD
+[2.25.0]: https://github.com/berseba/berseba-crm/compare/v2.24.0...v2.25.0
+[2.24.0]: https://github.com/berseba/berseba-crm/compare/v2.23.3...v2.24.0
+[2.23.3]: https://github.com/berseba/berseba-crm/compare/v2.23.2...v2.23.3
+[2.23.2]: https://github.com/berseba/berseba-crm/compare/v2.23.1...v2.23.2
+[2.23.1]: https://github.com/berseba/berseba-crm/compare/v2.23.0...v2.23.1
+[2.23.0]: https://github.com/berseba/berseba-crm/compare/v2.22.0...v2.23.0
+[2.22.0]: https://github.com/berseba/berseba-crm/compare/v2.21.0...v2.22.0
+[2.21.0]: https://github.com/berseba/berseba-crm/compare/v2.20.0...v2.21.0
+[2.20.0]: https://github.com/berseba/berseba-crm/compare/v2.19.0...v2.20.0
+[2.19.0]: https://github.com/berseba/berseba-crm/compare/v2.18.0...v2.19.0
+[2.18.0]: https://github.com/berseba/berseba-crm/compare/v2.17.1...v2.18.0
+[2.17.1]: https://github.com/berseba/berseba-crm/compare/v2.17.0...v2.17.1
+[2.17.0]: https://github.com/berseba/berseba-crm/compare/v2.16.0...v2.17.0
+[2.16.0]: https://github.com/berseba/berseba-crm/compare/v2.15.0...v2.16.0
+[2.15.0]: https://github.com/berseba/berseba-crm/compare/v2.14.0...v2.15.0
+[2.14.0]: https://github.com/berseba/berseba-crm/compare/v2.13.0...v2.14.0
+[2.13.0]: https://github.com/berseba/berseba-crm/compare/v2.12.0...v2.13.0
+[2.12.0]: https://github.com/berseba/berseba-crm/compare/v2.11.0...v2.12.0
 [2.11.0]: https://github.com/berseba/berseba-crm/compare/v2.10.1...v2.11.0
 [2.10.1]: https://github.com/berseba/berseba-crm/compare/v2.10.0...v2.10.1
 [2.10.0]: https://github.com/berseba/berseba-crm/compare/v2.9.0...v2.10.0

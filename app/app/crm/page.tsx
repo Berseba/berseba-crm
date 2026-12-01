@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { NavHub } from "@/components/shell/NavHub";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
+import { capacidadesDoAvec } from "@/lib/integrations/avec/config";
+import { capacidadesDoGmail } from "@/lib/integrations/gmail/config";
 import { loadCrmExtensions } from "@/lib/extensions/service";
 import { logger } from "@/lib/logger";
 import type { ExtensionGuideView } from "@/lib/extensions/view";
@@ -52,7 +54,13 @@ export default async function CrmHubPage() {
   }
 
   const capacidadesLigadas = activeOrg
-    ? await capacidadesDaOrganizacao(createAdminClient(), activeOrg.orgId)
+    ? [
+        ...(await capacidadesDaOrganizacao(createAdminClient(), activeOrg.orgId)),
+        // Berseba: the avec salon's waitlist door, same rule as the app layout's menu.
+        ...capacidadesDoAvec(activeOrg.orgId),
+        // Berseba: the partners' e-mail screen, same rule as the app layout's menu.
+        ...capacidadesDoGmail(activeOrg.orgId),
+      ]
     : [];
 
   return (
@@ -62,7 +70,7 @@ export default async function CrmHubPage() {
       isPlatformAdmin={user.is_platform_admin && !user.support}
       role={activeOrg?.role ?? null}
       interfaceSettings={activeOrg?.interface_settings}
-      modulosLigados={await modulosLigados(createAdminClient())}
+      modulosLigados={await modulosLigados(createAdminClient(), activeOrg?.orgId)}
       title={traduzir("CRM", idioma)}
       subtitle={traduzir(
         "Onde a venda acontece — e o que você define uma vez para ela funcionar.",

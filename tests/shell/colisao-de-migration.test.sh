@@ -234,6 +234,17 @@ commit "$c" "renomeia slug da migration"
 saida="$(gate "$c")"; code=$?
 assert_exit "$code" 0 "renome passa (limite declarado, igual ao do hook: TRIAGEM.md:906)"
 
+echo "5b. (Berseba) moving a base file's timestamp frees it for a new file in the same PR"
+c="$TMP/c5b"; clonar "$c"; git -C "$c" switch -q -c sync/libera-timestamp
+git -C "$c" mv supabase/migrations/20260101120000_0262_existente.sql \
+              supabase/migrations/20260101120001_0262_existente.sql
+printf 'select 5;\n-- arrives from upstream with the freed timestamp\n' \
+  > "$c/supabase/migrations/20260101120000_0270_upstream.sql"
+commit "$c" "sync: move our timestamp, take upstream's file"
+saida="$(gate "$c")"; code=$?
+assert_exit "$code" 0 "a base file the PR moved away no longer collides"
+assert_not_contains "$saida" "CI REPROVADO" "does not report the old name"
+
 echo "6. merge da própria main passa (a main anda e entra na branch)"
 c="$TMP/c6"; clonar "$c"; git -C "$c" switch -q -c fix/merge-main
 migrar "$c" "20260916140000_0265_do_pr.sql"; commit "$c" "migration do PR"
@@ -376,7 +387,14 @@ pr_no_principal() { # $1 = número do PR, $2 = nome da migration que a cabeça d
   [ "$push_ok" = 1 ] || { echo "pr_no_principal: push para refs/pull/$1/head falhou 3x" >&2; exit 90; }
 }
 gate_prs() { # $1 = PRs abertos que o gh falso lista, $2 = clone
-  ( export FAKE_GH_PRS="$1"; cd "$2" && bash scripts/checar-colisao-de-migration.sh origin/main 2>&1 )
+  # O Actions exporta GITHUB_REF=refs/pull/N/merge com o N DESTE PR. O gate tira
+  # esse número da população para o PR não se acusar. Sem limpar aqui, o cenário
+  # cujo número coincide com o PR que roda a suíte deixa de ser "outro PR" —
+  # medido no #11, caso 26 (o sintético também era o 11): o aviso sumiu e a
+  # saída foi "O seu fica fora: #11".
+  ( unset GITHUB_REF
+    export FAKE_GH_PRS="$1"
+    cd "$2" && bash scripts/checar-colisao-de-migration.sh origin/main 2>&1 )
 }
 pr_no_principal 7 "20260917100000_0276_do_fork.sql"
 pr_no_principal 9 "20260917120000_0400_abandonado.sql"

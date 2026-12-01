@@ -67,6 +67,15 @@ export const SECOES_DA_EQUIPE = {
  * `CAMPOS_DA_EQUIPE` vai sem eles.
  */
 export const O_QUE_FICA = {
+  // Berseba (migration 9011).
+  meeting_proposals:
+    "as reuniões que o CRM achou nas mensagens dele: se pediu ou confirmou, o horário, o assunto e o trecho da mensagem",
+  // Berseba (migration 9010).
+  gmail_messages:
+    "os e-mails trocados com ele que o CRM leu do Gmail dos sócios: remetente, destinatários, assunto, texto e data",
+  // Berseba (migration 9007).
+  avec_waitlist:
+    "a inscrição dela na lista de espera do salão: o serviço e os dias que pediu, a vaga que recebeu, o que foi marcado e a observação da recepção que a anonimização apaga",
   request_id: "o protocolo do pedido dele (o e-mail cita o começo)",
   organization_id: "o \"ID interno\" que o PDF já imprime para o suporte",
   organization_legal_name: "o controlador: quem responde pelos dados",
@@ -93,13 +102,24 @@ export const O_QUE_FICA = {
   leads: "as oportunidades abertas para ele: título, estado e valor",
   honorarios_contratos: "o contrato de honorários dele (sem a divisão interna do escritório)",
   honorarios_parcelas: "as parcelas que ele paga",
+  cadencias_inscricoes: "as sequências de e-mail nas quais foi inscrito, autorização de abertura e descadastro",
+  cadencias_eventos: "os envios, aberturas e paradas registrados sobre ele, sem metadados internos do provedor",
+  amigo_vinculos: "o vínculo dele com o cadastro de paciente no sistema da clínica (Amigo), sem o cadastro em si",
+  lead_field_proposals:
+    "os campos que a IA leu num documento do negocio dele e propos para o card (o documento e os valores ficam no anexo)",
   orders: "os pedidos dele na loja",
   activities: "o que foi registrado sobre ele e quando",
   checkpoints: "o resumo que a máquina fez da conversa com ele (LGPD art. 20)",
+  mcp_pedidos_de_acesso: "os links de autorização gerados para ele acessar sistemas externos, e quando foram usados",
+  mcp_acessos: "os sistemas externos que ele autorizou o agente a acessar, com os escopos e as datas (nunca o token)",
   appointments: "os compromissos dele, com o link da reunião e a anotação que o PDF já imprime",
+  calendar_waitlist:
+    "a inscrição dele na lista de espera de encaixe: o serviço, as janelas que ele pediu, a urgência, a oferta que recebeu e a observação da recepção que a anonimização apaga (seção só do data.json, como `activities`)",
   sales: "as compras dele e por que foram canceladas ou estornadas",
   proposals: "as propostas comerciais enviadas a ele",
   tasks: "o que se combinou fazer para ele",
+  scheduled_messages: "as mensagens agendadas para ele: o texto, o horário e se saíram",
+  vendas_registradas: "as vendas registradas nos negócios dele: valor, dia, etiquetas e a observação",
   webhook_captures:
     "o que ele enviou num formulário, com o IP e o navegador de onde enviou: dado dele, origem do contato (art. 19, II)",
   audit_log_extract: "o registro de quem acessou e mudou os dados dele (o PDF já entrega)",
@@ -107,6 +127,8 @@ export const O_QUE_FICA = {
   voice_calls: "as chamadas de voz dele: número, duração e como terminaram",
   prospecting_candidates:
     "o dado público do negócio dele que originou a abordagem (origem dos dados, art. 19, II)",
+  meta_ctwa_click_dispatches:
+    "os cliques dele em anúncios que abriram uma conversa, quando foram recebidos e o resultado do envio à plataforma",
   cases:
     "que o atendimento dele parou e foi para a equipe: quando, por qual caminho e como terminou (o texto que a IA digitou ao abrir sai: `CAMPOS_DA_EQUIPE`)",
   case_events:
@@ -121,6 +143,7 @@ export const O_QUE_FICA = {
   group_messages_authored: "o que ele escreveu em grupos",
   conversation_drafts: "o texto escrito PARA ele por outro sistema",
   contact_field_proposals: "o dado dele que a IA ouviu na conversa e propôs gravar, e o que se decidiu",
+  lead_attachments: "os documentos anexados aos negócios dele: nome, tipo, tamanho e data (o arquivo não vai no relatório)",
   lead_notes: "a memória que a IA guarda sobre ele (LGPD art. 20)",
   ai_agent_runs:
     "o que a IA fez na conversa com ele e quando: o nome de cada ação, sem o que ela digitou (#1965, revisto no doc 110, 1A)",
@@ -193,6 +216,7 @@ export const CAMPOS_DA_EQUIPE: Readonly<Record<string, Readonly<Record<string, s
  */
 export const NOTAS_SOBRE_O_TITULAR: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   sales: { notes: "anotação que o atendente escreveu na comanda" },
+  vendas_registradas: { observacao: "anotação que a equipe escreveu na venda registrada" },
   "b2b.pessoa": { notes: "anotação da equipe sobre a pessoa na base de empresas" },
   "b2b.vinculos": { notes: "anotação da equipe sobre o vínculo com a empresa" },
   contact_field_proposals: { motivo_recusa: "por que a equipe recusou a proposta de gravar um dado dele" },

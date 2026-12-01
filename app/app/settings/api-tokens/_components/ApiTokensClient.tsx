@@ -32,6 +32,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useT } from "@/hooks/i18n/useT";
+import {
+  CHANNEL_SCOPE_PREFIX,
+  channelScope,
+  SCOPE_WHATSAPP_SEND,
+} from "@/lib/api/token-channel-binding";
+
+import { PinnedChannelBadge, SendTokenChannelPicker } from "./SendTokenChannelPicker";
 
 /**
  * `mcp:read`/`mcp:write` faltavam nesta lista, e sem eles NENHUMA ferramenta
@@ -42,6 +49,10 @@ import { useT } from "@/hooks/i18n/useT";
  * escondia.
  */
 const SCOPES: { id: string; label: string }[] = [
+  // Berseba: send-only token pinned to one number (`lib/api/token-channel-binding.ts`). Checking
+  // it clears and locks every other scope and asks for the number below; the token can call
+  // `POST /api/v1/messages` and nothing else (the creation API refuses any combination).
+  { id: SCOPE_WHATSAPP_SEND, label: "Enviar WhatsApp por integração (só envio)" },
   { id: "mcp:read", label: "Agentes de IA podem LER o CRM (MCP)" },
   { id: "mcp:write", label: "Agentes de IA podem AGIR no CRM (MCP)" },
   // Sem isto o token nasce como 'agent' e as ferramentas de nível gerente
@@ -54,20 +65,58 @@ const SCOPES: { id: string; label: string }[] = [
   // (`lib/mcp/auth.ts`, `scopesRole` — sem nada aqui o padrão é `agent`).
   // Sem esta linha o escopo existia na rota e ninguém conseguia concedê-lo:
   // todo Bearer de configuração fechava em 403 `forbidden_role`.
-  { id: "role:admin", label: "Tratar o token como administrador: as permissões marcadas agem com poder de administrador (junto de AGIR no CRM, cria agentes de IA e rascunhos e configura, busca e pausa a prospecção)" },
+  {
+    id: "role:admin",
+    label:
+      "Tratar o token como administrador: as permissões marcadas agem com poder de administrador (junto de AGIR no CRM, cria agentes de IA e rascunhos e configura, busca e pausa a prospecção)",
+  },
   // #2052 / PR #2194: configurar o agente é escopo PRÓPRIO, nunca `mcp:*`. Um
   // token já emitido não ganha este poder na atualização: só quem cria um token
   // novo marcando esta caixa. O rótulo diz o poder inteiro de propósito.
-  { id: "config:read", label: "Ler a configuração do agente de IA e dos roteadores de IA (exige papel de administrador)" },
-  { id: "config:write", label: "Editar, testar, PUBLICAR, PAUSAR, DESLIGAR e ARQUIVAR o agente de IA que atende seus clientes, e criar, editar, testar e APAGAR os roteadores de IA que escolhem qual agente responde (exige papel de administrador)" },
+  {
+    id: "config:read",
+    label:
+      "Ler a configuração do agente de IA e dos roteadores de IA (exige papel de administrador)",
+  },
+  {
+    id: "config:write",
+    label:
+      "Editar, testar, PUBLICAR, PAUSAR, DESLIGAR e ARQUIVAR o agente de IA que atende seus clientes, e criar, editar, testar e APAGAR os roteadores de IA que escolhem qual agente responde (exige papel de administrador)",
+  },
   { id: "contacts:read", label: "Ler contatos" },
   { id: "contacts:write", label: "Criar e editar contatos" },
+  // #4517 — pausar/retomar a IA e fechar/reabrir a conversa. Escopo separado de
+  // `contacts:write` de propósito: desligar o atendimento automático muda QUEM
+  // responde o cliente, não o cadastro. Sem esta linha, a permissão não existe
+  // para ser marcada e as quatro rotas nascem inalcançáveis em produção.
+  { id: "conversations:write", label: "Pausar e retomar a IA, encerrar e reabrir conversas" },
   { id: "leads:read", label: "Ler leads" },
   { id: "leads:write", label: "Criar e editar leads" },
   { id: "messages:read", label: "Ler mensagens" },
+  {
+    id: "messages:derived:read",
+    label:
+      "Ler transcrições de áudios e textos extraídos de mídia no histórico MCP (pode conter dados pessoais)",
+  },
   { id: "messages:write", label: "Enviar mensagens" },
   // #1613: sem esta linha o escopo existia na rota e ninguém conseguia concedê-lo.
   { id: "messages:on_behalf", label: "Integração pode enviar em nome de um atendente" },
+  {
+    id: "messages:institutional",
+    label: "Enviar avisos institucionais sem alterar a fila, SLA ou silenciar a IA",
+  },
+  // #4515: registrar presença sempre foi decisão de gente, e o `mcp:write` não
+  // distingue "marcar reunião" de "declarar quem faltou". Sem esta linha o
+  // escopo existiria na rota e ninguém conseguiria concedê-lo — o mesmo defeito
+  // que o #1613 e o #2052 fecharam nos escopos vizinhos.
+  // O rótulo nomeia as DUAS caixas que a rota também cobra (`mcp:write` e o
+  // papel de gerente, em `despachar` de app/api/v1/agenda/agendamentos/route.ts):
+  // na prova pela tela do #4523, quem marcou só esta recebeu 403 sem saber por quê.
+  {
+    id: "agenda:attendance",
+    label:
+      "Marcar comparecimento na agenda (Realizado / Não compareceu) depois do horário, sem abrir a tela (exige também AGIR no CRM e tratar o token como gerente)",
+  },
   { id: "audit:read", label: "Ler o log de auditoria" },
 ];
 
@@ -82,6 +131,8 @@ export function ApiTokensClient() {
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<string[]>([]);
   const [expiresInDays, setExpiresInDays] = useState<string>("");
+  const [sendChannelId, setSendChannelId] = useState<string>("");
+  const sendsWhatsapp = scopes.includes(SCOPE_WHATSAPP_SEND);
   const [created, setCreated] = useState<CreatedApiToken | null>(null);
 
   const tokens = data?.data ?? [];
@@ -92,16 +143,21 @@ export function ApiTokensClient() {
       toast.error(t("Selecione ao menos um escopo."));
       return;
     }
+    if (sendsWhatsapp && !sendChannelId) {
+      toast.error(t("Escolha o número que vai enviar."));
+      return;
+    }
     try {
       const res = await create.mutateAsync({
         name,
-        scopes,
+        scopes: sendsWhatsapp ? [...scopes, channelScope(sendChannelId)] : scopes,
         expires_in_days: expiresInDays ? Number(expiresInDays) : undefined,
       });
       setCreated(res.data);
       setName("");
       setScopes([]);
       setExpiresInDays("");
+      setSendChannelId("");
       setCreateOpen(false);
     } catch {
       /* noop */
@@ -109,6 +165,12 @@ export function ApiTokensClient() {
   };
 
   const toggleScope = (s: string) => {
+    // Berseba: `whatsapp:send` travels alone. Checking it drops the other scopes; while it is
+    // checked the other buttons are disabled (and the creation API refuses the mix anyway).
+    if (s === SCOPE_WHATSAPP_SEND) {
+      setScopes((prev) => (prev.includes(s) ? [] : [s]));
+      return;
+    }
     setScopes((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]));
   };
 
@@ -132,7 +194,7 @@ export function ApiTokensClient() {
                 <TableHead>{t("Nome")}</TableHead>
                 <TableHead>{t("Prefixo")}</TableHead>
                 <TableHead>{t("Escopos")}</TableHead>
-                <TableHead>Status</TableHead>
+                <TableHead>{t("Status")}</TableHead>
                 <TableHead>{t("Expira")}</TableHead>
                 <TableHead className="w-[120px]" />
               </TableRow>
@@ -140,17 +202,33 @@ export function ApiTokensClient() {
             <TableBody>
               {tokens.map((tok) => (
                 <TableRow key={tok.id}>
-                  <TableCell className="font-medium">{tok.name}</TableCell>
+                  <TableCell className="font-medium">
+                    {tok.module_slug ? (
+                      // Token de MÓDULO conectado (spec 33, F2): identificado pelo módulo, nunca editável.
+                      <span className="flex flex-wrap items-center gap-2" data-token-de-modulo>
+                        {t("Módulo")} {tok.module_slug}
+                        <Badge variant="outline" className="text-xs">
+                          {t("Módulo conectado")}
+                        </Badge>
+                      </span>
+                    ) : (
+                      tok.name
+                    )}
+                  </TableCell>
                   <TableCell>
                     <code className="text-xs">{tok.prefix}…</code>
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-wrap gap-1">
-                      {tok.scopes.map((s) => (
-                        <Badge key={s} variant="secondary" className="text-xs">
-                          {s}
-                        </Badge>
-                      ))}
+                      {tok.scopes.map((s) =>
+                        s.startsWith(CHANNEL_SCOPE_PREFIX) ? (
+                          <PinnedChannelBadge key={s} scope={s} />
+                        ) : (
+                          <Badge key={s} variant="secondary" className="text-xs">
+                            {s}
+                          </Badge>
+                        ),
+                      )}
                     </div>
                   </TableCell>
                   <TableCell>
@@ -161,7 +239,9 @@ export function ApiTokensClient() {
                     )}
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">
-                    {tok.expires_at ? new Date(tok.expires_at).toLocaleDateString(tagDoIdioma) : "—"}
+                    {tok.expires_at
+                      ? new Date(tok.expires_at).toLocaleDateString(tagDoIdioma)
+                      : "—"}
                   </TableCell>
                   <TableCell>
                     {!tok.revoked_at ? (
@@ -170,8 +250,12 @@ export function ApiTokensClient() {
                         size="sm"
                         disabled={revoke.isPending}
                         onClick={async () => {
-                          await revoke.mutateAsync(tok.id);
-                          toast.success(t("Token revogado."));
+                          const res = await revoke.mutateAsync(tok.id);
+                          toast.success(
+                            res.data.module_deactivated
+                              ? t("Módulo desativado e token revogado.")
+                              : t("Token revogado."),
+                          );
                         }}
                       >
                         {t("Revogar")}
@@ -189,9 +273,7 @@ export function ApiTokensClient() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("Criar novo token")}</DialogTitle>
-            <DialogDescription>
-              {t("O plaintext será mostrado apenas uma vez.")}
-            </DialogDescription>
+            <DialogDescription>{t("O plaintext será mostrado apenas uma vez.")}</DialogDescription>
           </DialogHeader>
           <form onSubmit={onCreate} className="space-y-4">
             <div className="space-y-2">
@@ -214,9 +296,11 @@ export function ApiTokensClient() {
                     type="button"
                     key={s.id}
                     onClick={() => toggleScope(s.id)}
+                    disabled={sendsWhatsapp && s.id !== SCOPE_WHATSAPP_SEND}
+                    aria-pressed={scopes.includes(s.id)}
                     title={t(s.label)}
                     aria-label={`${s.id} — ${t(s.label)}`}
-                    className={`rounded-md border px-2 py-1 text-xs ${
+                    className={`rounded-md border px-2 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-40 ${
                       scopes.includes(s.id) ? "border-primary bg-primary/10" : "border-border"
                     }`}
                   >
@@ -226,6 +310,9 @@ export function ApiTokensClient() {
                 ))}
               </div>
             </div>
+            {sendsWhatsapp ? (
+              <SendTokenChannelPicker value={sendChannelId} onChange={setSendChannelId} />
+            ) : null}
             <div className="space-y-2">
               <Label htmlFor="t-exp">{t("Expira em (dias) — opcional")}</Label>
               <Input
@@ -260,7 +347,7 @@ export function ApiTokensClient() {
           </DialogHeader>
           {created ? (
             <div className="space-y-3">
-              <code className="block break-all rounded-md border bg-muted p-3 text-sm">
+              <code className="block rounded-md border bg-muted p-3 text-sm break-all">
                 {created.plaintext}
               </code>
               <Button

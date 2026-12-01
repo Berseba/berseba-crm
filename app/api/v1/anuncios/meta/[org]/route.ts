@@ -57,6 +57,7 @@ import {
 } from "@/lib/plataformas-de-anuncio/pagina-de-captura";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { comIdDaRequisicao } from "@/lib/api/wrappers";
 
 export const dynamic = "force-dynamic";
 
@@ -83,10 +84,10 @@ export async function GET(req: NextRequest, ctx: RouteContext): Promise<Response
   // `lib/plataformas-de-anuncio/capture-rate-limit.ts`.
   const limite = await checkCaptureRateLimit("meta", org, clientIp(req));
   if (limite === "blocked") {
-    return new NextResponse(null, {
+    return comIdDaRequisicao(new NextResponse(null, {
       status: 429,
       headers: { "Retry-After": String(CAPTURE_WINDOW_SECONDS) },
-    });
+    }), req);
   }
 
   const parametros = new URL(req.url).searchParams;
@@ -136,10 +137,6 @@ export async function GET(req: NextRequest, ctx: RouteContext): Promise<Response
     return paginaDeSaida(whatsAppUrl(config.whatsappE164, mensagemSemRef));
   }
 
-  // Berseba: `query_raw` keeps only the normalized keys, like the tracked-link
-  // path (`rastreio/links.ts`). The whole query string of an anonymous visitor
-  // was stored uncapped and kept forever, with whatever name, phone or e-mail
-  // the page forwarded. `normalizarUtm` already keeps `fbclid` and `gclid`.
   const criado = await criarClickRef(admin, "meta_ads_click_refs", organizationId, {
     utm,
     query_raw: utm,

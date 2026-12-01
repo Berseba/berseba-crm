@@ -22,14 +22,39 @@ import { z } from "zod";
 import {
   AvecApiError,
   cancelAppointment,
+  confirmAppointment,
   createAppointment,
   getAppointment,
   listAppointments,
+  listAppointmentsRange,
   listAvailability,
   rescheduleAppointment,
   type AvecAppointment,
 } from "@/lib/integrations/avec/client";
+import type { ConfigDaListaDeEspera } from "@/lib/agenda/lista-de-espera";
+import { conferirPedido, fold, opcoesDoPedido, principaisPara } from "@/lib/integrations/avec/busca";
 import { avecConfigFor, type AvecConfig } from "@/lib/integrations/avec/config";
+import {
+  MAX_DIAS_A_FRENTE,
+  chaveDaVaga,
+  hojeNoSalao,
+  horaSchema,
+  janelaDeBusca,
+  motivoParaNaoServir,
+  ocupacaoDa,
+  sobrepoe,
+  somarDias,
+  type InscricaoAvec,
+} from "@/lib/integrations/avec/lista-de-espera";
+import type { OfertaGuardada } from "@/lib/integrations/avec/lista-de-espera-motor";
+import {
+  configDaEsperaAvec,
+  dispararBuscaDaEspera,
+  encerrarAoMarcar,
+  lerOferta,
+  ocupacoesSeguradasPorOutras,
+  repoSupabase,
+} from "@/lib/integrations/avec/lista-de-espera-supabase";
 import {
   COMPRIMENTOS,
   MAX_OPCOES,
@@ -43,10 +68,14 @@ import {
   salaoDa,
   servicosAvulsos,
   validarOpcao,
+  recognizeVisit,
+  type Comprimento,
   type Opcao,
   type Salao,
+  type RecognizedVisit,
 } from "@/lib/integrations/avec/ofertas";
 import { logger } from "@/lib/logger";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 import type { McpContext, McpToolDefinition } from "../types";
 
@@ -321,14 +350,18 @@ const myAppointmentsShape = {
   to: date,
 };
 
+/** How far `avec_my_appointments` looks: clients ask about bookings 3 to 5 weeks out. */
+export const APPOINTMENTS_DAYS_AHEAD = 60;
+
 export const avecMyAppointments: McpToolDefinition<typeof myAppointmentsShape> = {
   name: "avec_my_appointments",
   description:
     "Lista os agendamentos da cliente DESTA conversa na agenda do salão (avec), pelo telefone " +
-    "dela — você não informa telefone. Sem datas, traz de hoje até 13 dias à frente (no máximo " +
-    "14 dias por consulta). Use sempre antes de remarcar ou cancelar, para pegar o " +
-    "appointment_id. Se vier mais de um, pergunte qual antes de agir. Só os de can_change: true " +
-    "podem ser remarcados ou cancelados; os outros, passe para a equipe.",
+    `dela — você não informa telefone. Sem datas, traz de hoje até ${APPOINTMENTS_DAYS_AHEAD} dias à frente. ` +
+    "Use sempre antes de remarcar ou cancelar, para pegar o appointment_id. Os do mesmo dia são " +
+    "uma visita só (ex.: lavagem, corte e secagem): use o appointment_id de qualquer um. Visitas " +
+    "em dias diferentes: pergunte qual antes de agir. Só os de can_change: true podem ser " +
+    "remarcados ou cancelados; os outros, passe para a equipe.",
   inputSchema: myAppointmentsShape,
   category: "read",
   requiresRole: "agent",
@@ -336,27 +369,29 @@ export const avecMyAppointments: McpToolDefinition<typeof myAppointmentsShape> =
   handler: async (input, ctx) => {
     const ready = await prepare(ctx);
     if ("ok" in ready) return ready;
+    const today = hojeEmBrasilia();
+    // Only an end date in the past ("what did I book last week?"): the two weeks before it.
+    const from =
+      input.from ?? (input.to && input.to < today ? addDays(input.to, -13) : today);
+    const limit = addDays(from, APPOINTMENTS_DAYS_AHEAD - 1);
+    const to = input.to && input.to < limit ? input.to : limit;
+    if (to < from) {
+      return { ok: false, handoff: false, mensagem: "a data final é antes da inicial: confira as datas." };
+    }
     try {
       // Field by field, never a spread: nothing in the args may reach the API as the phone.
-      const items = await listAppointments(ready.config, {
-        phone: ready.phone,
-        from: input.from,
-        to: input.to,
-      });
-      return { ok: true, agendamentos: items.map(appointmentView), total: items.length };
+      const items = await listAppointmentsRange(ready.config, { phone: ready.phone, from, to });
+      return {
+        ok: true,
+        agendamentos: items.map(appointmentView),
+        total: items.length,
+        periodo: { de: dataBr(from), ate: dataBr(to) },
+      };
     } catch (err) {
       return failure(err);
     }
   },
 };
-
-const fold = (s: string) =>
-  s
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
 
 const SEM_OFERTAS = refusal(
   "sem_ofertas",
@@ -366,14 +401,10 @@ const SEM_OFERTAS = refusal(
 
 /** Today in Brasília, `YYYY-MM-DD`. */
 export function hojeEmBrasilia(now = new Date()): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(now);
+  return hojeNoSalao(now);
 }
 
-function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
+const addDays = somarDias;
 
 /** `27/10`: the agent repeats this, never computes it. */
 const dataBr = (date: string) => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
@@ -421,22 +452,6 @@ export const avecFindServices: McpToolDefinition<typeof findServicesShape> = {
     };
   },
 };
-
-/** The professionals of an oferta the client accepts: all, or the one she named. */
-function principaisPara(
-  salao: Salao,
-  oferta: NonNullable<ReturnType<typeof ofertaPorId>>,
-  profissional: string | undefined,
-): string[] | null {
-  const todas = oferta.porProfissional.map((p) => p.profissional);
-  if (!profissional) return todas;
-  const alvo = fold(profissional);
-  const achadas = todas.filter((id) => {
-    const nome = fold(salao.profissionais[id]?.nome ?? "");
-    return id === profissional.trim() || nome === alvo || nome.split(" ")[0] === alvo;
-  });
-  return achadas.length ? achadas : null;
-}
 
 function opcaoView(salao: Salao, o: Opcao) {
   return {
@@ -497,53 +512,119 @@ const freeSlotsShape = {
     .regex(/^\d{2}:\d{2}$/, "use HH:MM")
     .optional()
     .describe("Horário que a cliente pediu (HH:MM): os mais próximos vêm primeiro."),
+  depois_de: z
+    .string()
+    .regex(/^\d{2}:\d{2}$/, "use HH:MM")
+    .optional()
+    .describe('"depois das 17h" = "17:00"'),
+  ate: z
+    .string()
+    .regex(/^\d{2}:\d{2}$/, "use HH:MM")
+    .optional()
+    .describe('"até as 10h" = "10:00"'),
   remarcar_appointment_id: z
     .string()
     .trim()
     .max(80)
     .optional()
     .describe(
-      "Para remarcar: o appointment_id de avec_my_appointments. Traz horários da mesma profissional e do mesmo serviço.",
+      "Para remarcar: o appointment_id de avec_my_appointments. Traz horários da visita inteira, com a mesma profissional.",
     ),
 };
 
+/** A visit the agent may change alone, with every booking that belongs to it. */
+interface Visit {
+  appointment: AvecAppointment;
+  /** Every booking of the visit, in the recipe's order: one for a one-service visit. */
+  bookings: AvecAppointment[];
+  /** The salon's recipe, for a visit of several bookings; `null` for a one-service visit. */
+  recipe: RecognizedVisit<AvecAppointment> | null;
+}
+
 /**
- * A visit the agent may change alone: one service that day, of a one-step oferta, still
- * Agendado/Confirmado. A visit of several bookings (corte with lavagem and secagem) moves as a
- * whole, so it stays with the team for now.
+ * The visit of an appointment, when the agent may change it alone. A one-service day needs the
+ * service of a one-step oferta. A day of several bookings needs ALL of them to be exactly one
+ * recipe of the salon (corte + lavagem + secagem): then the visit moves or is cancelled as a
+ * whole. Every booking must still be Agendado/Confirmado.
  */
-async function visitaAvulsa(
+async function visitOf(
   ctx: McpContext,
   config: AvecConfig,
   phone: string,
   salao: Salao,
   appointmentId: string,
-): Promise<{ appointment: AvecAppointment } | Refusal> {
+): Promise<Visit | Refusal> {
   const appointment = await getAppointment(config, { id: appointmentId, phone });
-  const sameDay = await listAppointments(config, {
+  const listed = await listAppointments(config, {
     phone,
     from: appointment.date,
     to: appointment.date,
   });
-  const motivo =
-    appointment.status === null || !CHANGEABLE_STATUS.has(appointment.status)
-      ? "not_allowed"
-      : sameDay.length > 1
+  const sameDay = listed.some((a) => a.id === appointment.id) ? listed : [appointment, ...listed];
+  const changeable = (a: AvecAppointment) => a.status !== null && CHANGEABLE_STATUS.has(a.status);
+  const recipe = sameDay.length > 1 ? recognizeVisit(salao, sameDay) : null;
+  const motivo = !changeable(appointment)
+    ? "not_allowed"
+    : sameDay.length > 1
+      ? !recipe
         ? "visita_com_varios_servicos"
-        : !servicosAvulsos(salao).has(appointment.service_id)
-          ? "servico_com_a_equipe"
-          : null;
-  if (!motivo) return { appointment };
+        : recipe.bookings.every(changeable)
+          ? null
+          : "not_allowed"
+      : !servicosAvulsos(salao).has(appointment.service_id)
+        ? "servico_com_a_equipe"
+        : null;
+  if (!motivo) return { appointment, bookings: recipe ? recipe.bookings : [appointment], recipe };
   logger.info("avec: change kept for the team", { motivo, org: ctx.organizationId });
   return {
     ...refusal(motivo, true, HANDOFF_INSTRUCTION),
     todo:
       motivo === "visita_com_varios_servicos"
-        ? `A cliente tem ${sameDay.length} serviços no avec em ${dataBr(appointment.date)}: remarcar ou cancelar a visita inteira com ela.`
+        ? `A cliente tem ${sameDay.length} serviços no avec em ${dataBr(appointment.date)} que não formam uma visita que a Maya conhece: remarcar ou cancelar com ela.`
         : motivo === "not_allowed"
           ? TODO_BY_CODE.not_allowed!
           : `Remarcar ou cancelar ${appointment.service ?? "o serviço"} de ${dataBr(appointment.date)} às ${appointment.start_time} no avec.`,
   };
+}
+
+/** `Corte Feminino 27/10 14:00 (Mayara Morales)`: a booking as the team reads it in a todo. */
+const describeBooking = (a: AvecAppointment) =>
+  `${a.service ?? "serviço"} ${dataBr(a.date)} ${a.start_time}${a.professional ? ` (${a.professional})` : ""}`;
+
+/**
+ * Moving a visit of several bookings to another time the same day books each service again on
+ * a day the client already has it, which avec-api refuses (`already_booked`): the team does it.
+ */
+function sameDayForTeam(recipe: RecognizedVisit<AvecAppointment>): Refusal {
+  const first = recipe.bookings[0]!;
+  return {
+    ...refusal("mesmo_dia_com_a_equipe", true, HANDOFF_INSTRUCTION),
+    todo: `A cliente quer mudar o horário da visita de ${recipe.oferta.rotulo} de ${dataBr(first.date)} às ${first.start_time} para outro horário no mesmo dia: mudar no avec.`,
+  };
+}
+
+/** The waitlist is on for this organization. A failure reads as off: the old rule applies. */
+async function listaLigada(ctx: McpContext): Promise<boolean> {
+  try {
+    return (await configDaEsperaAvec(createAdminClient(), ctx.organizationId)) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** The waitlist's holds for other clients. A failure never blocks the search: it shows all. */
+async function seguradasPorOutras(ctx: McpContext) {
+  try {
+    return await ocupacoesSeguradasPorOutras(
+      createAdminClient(),
+      ctx.organizationId,
+      ctx.contatoDoTurno ?? null,
+      new Date(),
+    );
+  } catch (err) {
+    logger.warn("avec: waitlist holds unreadable", { error: err instanceof Error ? err.message : String(err) });
+    return [];
+  }
 }
 
 export const avecFreeSlots: McpToolDefinition<typeof freeSlotsShape> = {
@@ -552,10 +633,8 @@ export const avecFreeSlots: McpToolDefinition<typeof freeSlotsShape> = {
     `Busca até ${MAX_OPCOES} opções de horário na agenda do salão (avec), já escolhidas pela ` +
     "regra do salão: primeiro o que a cliente pediu, depois horários colados em clientes que a " +
     "profissional já tem no dia. Cada opção traz dia da semana, data, hora, profissional, as " +
-    "etapas com outra pessoa (tambem, tambem_com: lavagem e secagem) e um opcao_id. Pergunte a " +
-    "preferência de profissional ANTES de buscar. Ofereça com dia, data, hora e profissional " +
-    '(ex.: "sexta, 30/10, às 15h com a Giovanna, e a secagem às 16h30 com a Júlia"). Se a ' +
-    "cliente recusar a pessoa da secagem, busque de novo com auxiliar. Use só opcao_id que " +
+    "etapas com outra pessoa (tambem, tambem_com: lavagem e secagem) e um opcao_id. " +
+    'Ofereça com dia, data e hora (ex.: "sexta, 30/10, às 15h"). Use só opcao_id que ' +
     "veio daqui. Para marcar: servico (+ comprimento " +
     "quando precisa). Para remarcar: remarcar_appointment_id. Sem preferência de dia, olha as " +
     "próximas 2 semanas.",
@@ -579,40 +658,78 @@ export const avecFreeSlots: McpToolDefinition<typeof freeSlotsShape> = {
       dias_semana: input.dias_semana,
       periodo: input.periodo,
       horario: input.horario,
+      depois_de: input.depois_de,
+      ate: input.ate,
     };
+    // The helper the client asked for (lavagem/secagem), for a new visit and for a moved one.
+    let auxiliares = salao.auxiliares;
+    if (input.auxiliar) {
+      const alvo = fold(input.auxiliar);
+      auxiliares = salao.auxiliares.filter((id) => {
+        const nome = fold(salao.profissionais[id]?.nome ?? "");
+        return nome === alvo || nome.split(" ")[0] === alvo;
+      });
+      if (!auxiliares.length) {
+        return {
+          ok: false,
+          handoff: false,
+          mensagem: `quem faz lavagem e secagem aqui: ${salao.auxiliares
+            .map((id) => nomeDe(salao, id))
+            .join(", ")}. Pergunte à cliente.`,
+        };
+      }
+    }
     try {
       let opcoes: Opcao[];
       let pedido = "o serviço que a cliente pediu";
       if (input.remarcar_appointment_id) {
-        const avulsa = await visitaAvulsa(
+        const visit = await visitOf(
           ctx,
           ready.config,
           ready.phone,
           salao,
           input.remarcar_appointment_id,
         );
-        if ("ok" in avulsa) return avulsa;
-        const a = avulsa.appointment;
+        if ("ok" in visit) return visit;
+        const a = visit.appointment;
         pedido = `remarcar ${a.service ?? "o serviço"} de ${dataBr(a.date)} às ${a.start_time}`;
-        const slots = await listAvailability(ready.config, {
-          service_id: a.service_id,
-          professional_id: a.professional_id,
-          from,
-          to,
-        });
-        opcoes = slots.map((s) => ({
-          opcao_id: `${OPCAO_REMARCAR}:-:${s.id}`,
-          data: s.date,
-          inicio: s.start_time,
-          fim: s.end_time,
-          profissional: s.professional_id,
-          agrupamento:
-            (s.gap_before_minutes ?? 99) <= 30 || (s.gap_after_minutes ?? 99) <= 30
-              ? 0
-              : (s.bookings_that_day ?? 0) > 0
-                ? 1
-                : 2,
-        }));
+        if (visit.recipe) {
+          // The whole visit, by the booking recipe: same principal, same length, any helper.
+          const { oferta, comprimento, principal, bookings } = visit.recipe;
+          const day = bookings[0]!.date;
+          pedido = `remarcar a visita de ${oferta.rotulo} de ${dataBr(day)} às ${bookings[0]!.start_time}`;
+          if (input.data === day) return sameDayForTeam(visit.recipe);
+          opcoes = (
+            (await opcoesDoPedido(
+              ready.config,
+              salao,
+              { servico: oferta.id, comprimento, profissional: principal },
+              from,
+              to,
+              auxiliares,
+            )) ?? []
+          ).filter((o) => o.data !== day);
+        } else {
+          const slots = await listAvailability(ready.config, {
+            service_id: a.service_id,
+            professional_id: a.professional_id,
+            from,
+            to,
+          });
+          opcoes = slots.map((s) => ({
+            opcao_id: `${OPCAO_REMARCAR}:-:${s.id}`,
+            data: s.date,
+            inicio: s.start_time,
+            fim: s.end_time,
+            profissional: s.professional_id,
+            agrupamento:
+              (s.gap_before_minutes ?? 99) <= 30 || (s.gap_after_minutes ?? 99) <= 30
+                ? 0
+                : (s.bookings_that_day ?? 0) > 0
+                  ? 1
+                  : 2,
+          }));
+        }
       } else {
         const oferta = input.servico ? ofertaPorId(salao, input.servico) : null;
         if (!oferta) {
@@ -667,23 +784,6 @@ export const avecFreeSlots: McpToolDefinition<typeof freeSlotsShape> = {
             todo: `Marcar ${oferta.rotulo} (cabelo ${comprimento}) no avec.`,
           };
         }
-        let auxiliares = salao.auxiliares;
-        if (input.auxiliar) {
-          const alvo = fold(input.auxiliar);
-          auxiliares = salao.auxiliares.filter((id) => {
-            const nome = fold(salao.profissionais[id]?.nome ?? "");
-            return nome === alvo || nome.split(" ")[0] === alvo;
-          });
-          if (!auxiliares.length) {
-            return {
-              ok: false,
-              handoff: false,
-              mensagem: `quem faz lavagem e secagem aqui: ${salao.auxiliares
-                .map((id) => nomeDe(salao, id))
-                .join(", ")}. Pergunte à cliente.`,
-            };
-          }
-        }
         const consultas = consultasPara(salao, oferta, principais, comprimento, auxiliares);
         const slots = (
           await Promise.all(
@@ -701,6 +801,9 @@ export const avecFreeSlots: McpToolDefinition<typeof freeSlotsShape> = {
           (o) => !oferta.semSabado || new Date(`${o.data}T12:00:00Z`).getUTCDay() !== 6,
         );
       }
+      // A slot the waitlist offered to another client is hers until the deadline.
+      const seguradas = await seguradasPorOutras(ctx);
+      if (seguradas.length) opcoes = opcoes.filter((o) => !sobrepoe(ocupacaoDa(o), seguradas));
       const escolhidas = escolherOpcoes(opcoes, pref, hoje);
       if (escolhidas.length === 0) {
         // No slot the salon would offer: a person finds a fit (Matheus, 2026-10-23).
@@ -709,9 +812,28 @@ export const avecFreeSlots: McpToolDefinition<typeof freeSlotsShape> = {
           input.dias_semana?.join(", "),
           input.periodo === "manha" ? "manhã" : input.periodo,
           input.horario,
+          input.depois_de ? `depois das ${input.depois_de}` : null,
+          input.ate ? `até ${input.ate}` : null,
         ]
           .filter(Boolean)
           .join(", ");
+        const todo = `Sem horário na agenda pelo sistema para ${pedido}${quando ? ` (${quando})` : ""}: ver um encaixe com a cliente.`;
+        // With the waitlist on, the client is offered the list before the team is called.
+        if (!input.remarcar_appointment_id && (await listaLigada(ctx))) {
+          return {
+            ok: false,
+            permitido: false,
+            motivo: "sem_horario",
+            handoff: false,
+            lista_de_espera: true,
+            mensagem:
+              "não encontrei horário para esse pedido. Não diga só que não há horário: diga com carinho " +
+              "que esse horário está ocupado e ofereça colocá-la na lista de espera (avec_waitlist, acao " +
+              "entrar), com os dias e a faixa de horário que ela pode. Se ela não quiser a lista, chame " +
+              "crm_request_human_handoff com o pedido e o todo, para a equipe ver um encaixe.",
+            todo,
+          };
+        }
         return {
           ...refusal(
             "sem_horario",
@@ -720,7 +842,7 @@ export const avecFreeSlots: McpToolDefinition<typeof freeSlotsShape> = {
               "cliente, com carinho, que a nossa equipe de atendimento vai ver o melhor horário e " +
               "já responde por aqui. Depois chame crm_request_human_handoff com o pedido e o todo.",
           ),
-          todo: `Sem horário na agenda pelo sistema para ${pedido}${quando ? ` (${quando})` : ""}: ver um encaixe com a cliente.`,
+          todo,
         };
       }
       return { ok: true, opcoes: escolhidas.map((o) => opcaoView(salao, o)) };
@@ -757,8 +879,9 @@ export const avecCancel: McpToolDefinition<typeof cancelShape> = {
   description:
     "Cancela um agendamento da cliente DESTA conversa no avec. Antes: ofereça remarcar; só " +
     "cancele se ela preferir cancelar, e confirme com ela o serviço, o dia e o horário que vão " +
-    "ser cancelados. Use o appointment_id de avec_my_appointments. Se ela tiver mais de um " +
-    "agendamento, pergunte qual. Visita com vários serviços no dia vai para a equipe.",
+    "ser cancelados. Use o appointment_id de avec_my_appointments. Se ela tiver visitas em " +
+    "dias diferentes, pergunte qual. Numa visita de várias etapas no dia (ex.: lavagem, corte e " +
+    "secagem), cancela todas.",
   inputSchema: cancelShape,
   category: "write",
   requiresRole: "ai_operator",
@@ -771,18 +894,21 @@ export const avecCancel: McpToolDefinition<typeof cancelShape> = {
     if (!salao) return SEM_OFERTAS;
     const key = avecIdempotencyKey(ctx, "avec_cancel", input);
     if (!key) return NO_JOB;
+    let visit: Visit;
     try {
-      const avulsa = await visitaAvulsa(
+      const found = await visitOf(
         ctx,
         ready.config,
         ready.phone,
         salao,
         input.appointment_id,
       );
-      if ("ok" in avulsa) return avulsa;
+      if ("ok" in found) return found;
+      visit = found;
     } catch (err) {
       return failure(err);
     }
+    if (visit.recipe) return cancelVisit(ctx, ready, visit.bookings, input);
     return write(ctx, async () => {
       const result = await cancelAppointment(ready.config, {
         appointmentId: input.appointment_id,
@@ -790,9 +916,145 @@ export const avecCancel: McpToolDefinition<typeof cancelShape> = {
         reason: input.reason,
         idempotencyKey: key,
       });
+      // The freed slot may be someone's on the waitlist.
+      dispararBuscaDaEspera(ctx.organizationId);
       return { ok: true, appointment_id: result.id, status: result.status };
     });
   },
+};
+
+type Ready = { config: AvecConfig; phone: string; name: string | null };
+
+/**
+ * Cancels each booking, one `/cancel` per booking, each with its own `Idempotency-Key`. A failed
+ * one does not stop the others: the client asked for all of them, and the answer says exactly
+ * which ones are still in avec. A `not_found` counts as cancelled: the booking was listed for
+ * this phone moments ago, so it has left avec already (someone cancelled it there).
+ */
+async function cancelBookings(
+  ctx: McpContext,
+  ready: Ready,
+  bookings: AvecAppointment[],
+  opts: { tool: string; keyFor: (a: AvecAppointment) => unknown; reason?: string },
+): Promise<{ cancelled: AvecAppointment[]; failed: Array<{ a: AvecAppointment; err: unknown }> }> {
+  const cancelled: AvecAppointment[] = [];
+  const failed: Array<{ a: AvecAppointment; err: unknown }> = [];
+  for (const a of bookings) {
+    try {
+      await cancelAppointment(ready.config, {
+        appointmentId: a.id,
+        phone: ready.phone,
+        reason: opts.reason,
+        idempotencyKey: avecIdempotencyKey(ctx, opts.tool, opts.keyFor(a))!,
+      });
+      cancelled.push(a);
+    } catch (err) {
+      if (err instanceof AvecApiError && err.code === "not_found") {
+        cancelled.push(a);
+        continue;
+      }
+      logger.warn("avec: booking of a visit not cancelled", {
+        code: err instanceof AvecApiError ? err.code : "unexpected",
+      });
+      failed.push({ a, err });
+    }
+  }
+  // The freed slots may be someone's on the waitlist.
+  if (cancelled.length) dispararBuscaDaEspera(ctx.organizationId);
+  return { cancelled, failed };
+}
+
+/** No HTTP answer, or avec-api could not read its write back: avec may have done it. */
+const mayHaveWritten = (err: unknown) =>
+  err instanceof AvecApiError && (err.code === "avec_write_unconfirmed" || err.status === 0);
+
+/** `avec_cancel` of a visit of several bookings: every booking of it. */
+async function cancelVisit(
+  ctx: McpContext,
+  ready: Ready,
+  bookings: AvecAppointment[],
+  input: { appointment_id: string; reason?: string },
+) {
+  const { cancelled, failed } = await cancelBookings(ctx, ready, bookings, {
+    tool: "avec_cancel",
+    keyFor: (a) => ({ ...input, etapa: a.id }),
+    reason: input.reason,
+  });
+  if (!failed.length) {
+    return {
+      ok: true,
+      visita_cancelada: cancelled.map((a) => ({ ...appointmentView(a), data_br: dataBr(a.date) })),
+      total: cancelled.length,
+    };
+  }
+  // Nothing cancelled for sure: the same answer as a one-service cancel, but a cancel that may
+  // have gone through outranks the others, so the team is told to check avec.
+  if (!cancelled.length) {
+    const worst = failed.find((f) => mayHaveWritten(f.err)) ?? failed[0]!;
+    return failure(worst.err, { isWrite: true });
+  }
+  return {
+    ok: false,
+    code: "cancelamento_parcial",
+    handoff: true,
+    parcial: true,
+    mensagem:
+      "a visita foi cancelada só em parte. Não diga que está tudo cancelado: diga que a nossa " +
+      "equipe de atendimento finaliza o cancelamento e já responde por aqui. " +
+      HANDOFF_INSTRUCTION,
+    todo:
+      `Cancelado no avec: ${cancelled.map(describeBooking).join("; ")}. ` +
+      `Falta cancelar: ${failed.map((f) => describeBooking(f.a)).join("; ")}` +
+      (failed.some((f) => mayHaveWritten(f.err)) ? " (pode já ter sido cancelado: conferir no avec)" : "") +
+      ". A cliente pediu para cancelar a visita inteira.",
+  };
+}
+
+const confirmShape = {
+  appointment_id: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .describe("O appointment_id que veio de avec_my_appointments (qualquer um do dia)."),
+};
+
+export const avecConfirm: McpToolDefinition<typeof confirmShape> = {
+  name: "avec_confirm",
+  description:
+    "Confirma a presença da cliente DESTA conversa no avec, como o botão Confirmar do avec: " +
+    "todos os agendamentos dela naquele dia ficam Confirmado. Use quando ela confirmar que vem " +
+    "(ex.: respondeu 'confirmo' à mensagem da véspera), com o appointment_id de " +
+    "avec_my_appointments. Não muda dia, hora nem serviço.",
+  inputSchema: confirmShape,
+  category: "write",
+  requiresRole: "ai_operator",
+  requiresScope: "mcp:write",
+  handler: async (input, ctx) => {
+    const ready = await prepare(ctx);
+    if ("ok" in ready) return ready;
+    const key = avecIdempotencyKey(ctx, "avec_confirm", input);
+    if (!key) return NO_JOB;
+    return write(ctx, async () => {
+      const day = await confirmAppointment(ready.config, {
+        appointmentId: input.appointment_id,
+        phone: ready.phone,
+        idempotencyKey: key,
+      });
+      return {
+        ok: true,
+        agendamentos: day.map((a) => ({ ...appointmentView(a), data_br: dataBr(a.date) })),
+        total: day.length,
+      };
+    });
+  },
+};
+
+const OTHER_OPTION = {
+  ok: false,
+  handoff: false,
+  mensagem:
+    "esse horário é de outro serviço ou profissional: busque de novo com remarcar_appointment_id.",
 };
 
 const rescheduleShape = {
@@ -813,10 +1075,10 @@ const rescheduleShape = {
 export const avecReschedule: McpToolDefinition<typeof rescheduleShape> = {
   name: "avec_reschedule",
   description:
-    "Remarca um agendamento da cliente DESTA conversa no avec para outro horário, com a mesma " +
-    "profissional e o mesmo serviço. Antes: busque opções com avec_free_slots " +
-    "(remarcar_appointment_id) e confirme com ela o novo dia, hora e profissional. Depois de " +
-    "remarcar, o appointment_id muda: use o novo.",
+    "Remarca a visita da cliente DESTA conversa no avec para outro horário, com a mesma " +
+    "profissional e os mesmos serviços (numa visita de várias etapas, todas juntas). Antes: " +
+    "busque opções com avec_free_slots (remarcar_appointment_id) e confirme com ela o novo dia, " +
+    "hora e profissional. Depois de remarcar, os appointment_id mudam: use os novos.",
   inputSchema: rescheduleShape,
   category: "write",
   requiresRole: "ai_operator",
@@ -826,9 +1088,11 @@ export const avecReschedule: McpToolDefinition<typeof rescheduleShape> = {
     if ("ok" in ready) return ready;
     const salao = salaoDa(ctx.organizationId);
     if (!salao) return SEM_OFERTAS;
+    // `remarcar:-:<slot>` moves a one-service visit; a booking recipe id moves a whole visit.
     const [kind, , slotId, ...rest] = input.opcao_id.split(":");
-    const slot = slotId ? parseSlotId(slotId) : null;
-    if (kind !== OPCAO_REMARCAR || !slot || rest.length) {
+    const slot = kind === OPCAO_REMARCAR && slotId && !rest.length ? parseSlotId(slotId) : null;
+    const opcao = slot ? null : validarOpcao(salao, input.opcao_id);
+    if (!slot && !opcao) {
       return {
         ok: false,
         handoff: false,
@@ -838,26 +1102,27 @@ export const avecReschedule: McpToolDefinition<typeof rescheduleShape> = {
     }
     const key = avecIdempotencyKey(ctx, "avec_reschedule", input);
     if (!key) return NO_JOB;
+    let visit: Visit;
     try {
-      const avulsa = await visitaAvulsa(
+      const found = await visitOf(
         ctx,
         ready.config,
         ready.phone,
         salao,
         input.appointment_id,
       );
-      if ("ok" in avulsa) return avulsa;
-      const a = avulsa.appointment;
-      if (a.service_id !== slot.servico || a.professional_id !== slot.profissional) {
-        return {
-          ok: false,
-          handoff: false,
-          mensagem:
-            "esse horário é de outro serviço ou profissional: busque de novo com remarcar_appointment_id.",
-        };
-      }
+      if ("ok" in found) return found;
+      visit = found;
     } catch (err) {
       return failure(err);
+    }
+    if (visit.recipe) {
+      if (!opcao) return OTHER_OPTION;
+      return moveVisit(ctx, ready, salao, visit.recipe, opcao, input);
+    }
+    const a = visit.appointment;
+    if (!slot || a.service_id !== slot.servico || a.professional_id !== slot.profissional) {
+      return OTHER_OPTION;
     }
     return write(ctx, async () => {
       const moved = await rescheduleAppointment(ready.config, {
@@ -866,6 +1131,8 @@ export const avecReschedule: McpToolDefinition<typeof rescheduleShape> = {
         slotId: slotId!,
         idempotencyKey: key,
       });
+      // The old slot is free now: it may be someone's on the waitlist.
+      dispararBuscaDaEspera(ctx.organizationId);
       return {
         ok: true,
         agendamento: { ...appointmentView(moved), data_br: dataBr(moved.date) },
@@ -924,86 +1191,697 @@ export const avecBook: McpToolDefinition<typeof bookShape> = {
       };
     }
     if (!avecIdempotencyKey(ctx, "avec_book", input)) return NO_JOB;
-    const feitos: AvecAppointment[] = [];
-    for (const [i, slot] of opcao.slots.entries()) {
-      // The name is in the key: after "which of the two records?", the retry is another write.
-      const key = avecIdempotencyKey(ctx, "avec_book", {
-        opcao_id: input.opcao_id,
-        etapa: i,
-        nome: input.nome_completo ?? null,
-      })!;
-      try {
-        feitos.push(
-          await createAppointment(ready.config, {
-            phone: ready.phone,
-            // Who the client said will be served must match the record; the WhatsApp name only
-            // breaks a tie between records of the phone (Berseba/berseba-mayara-morales#28, #29).
-            clientName: input.nome_completo ?? ready.name ?? undefined,
-            nameMustMatch: Boolean(input.nome_completo),
-            slotId: slot.slotId,
-            note: i === 0 ? input.note : undefined,
-            idempotencyKey: key,
-          }),
-        );
-      } catch (err) {
-        if (i === 0) {
-          if (
-            err instanceof AvecApiError &&
-            err.code === "ambiguous_client" &&
-            !input.nome_completo
-          ) {
-            // Be proactive before handing off: the full name usually tells which record it is.
-            return {
-              ok: false,
-              code: err.code,
-              handoff: false,
-              mensagem:
-                'o salão tem mais de uma ficha com este telefone. Pergunte com naturalidade: "Pra ' +
-                'eu confirmar aqui, qual é o nome completo de quem vai ser atendida?" e chame ' +
-                "avec_book de novo com o mesmo opcao_id e nome_completo.",
-            };
-          }
-          const twice =
-            err instanceof AvecApiError && err.code === "slot_unavailable" && slotTakenBefore(ctx);
-          return failure(err, { slotTakenTwice: twice, isWrite: true });
-        }
-        logger.warn("avec: visit booked in part", {
-          step: i,
-          code: err instanceof AvecApiError ? err.code : "unexpected",
-        });
-        const hhmm = `${String(Math.floor(slot.inicio / 60)).padStart(2, "0")}:${String(slot.inicio % 60).padStart(2, "0")}`;
-        return {
-          ok: false,
-          code: err instanceof AvecApiError ? err.code : "internal_error",
-          handoff: true,
-          parcial: true,
-          mensagem:
-            "a visita ficou marcada só em parte. Não confirme o horário à cliente: diga que a " +
-            "nossa equipe de atendimento finaliza o agendamento e já responde por aqui. " +
-            HANDOFF_INSTRUCTION,
-          todo:
-            `Ficou marcado no avec: ${feitos.map((f) => `${f.service ?? "serviço"} ${dataBr(f.date)} ${f.start_time} (${f.professional ?? ""})`).join("; ")}. ` +
-            `Falta marcar a etapa ${i + 1} de ${opcao.oferta.rotulo} às ${hhmm} (${nomeDe(salao, slot.profissional) ?? "auxiliar"}): conferir e completar no avec, depois confirmar com a cliente.`,
-        };
-      }
+    // A slot the waitlist is holding for another client is not hers to take.
+    const seguradas = await seguradasPorOutras(ctx);
+    const pontos = opcao.slots.map((s) => ({ profissional: s.profissional, data: s.data, inicio: s.inicio, fim: s.inicio + 1 }));
+    if (seguradas.length && sobrepoe(pontos, seguradas)) {
+      return {
+        ok: false,
+        code: "slot_unavailable",
+        handoff: false,
+        mensagem:
+          "esse horário acabou de ser oferecido a outra cliente da lista de espera. Busque horários de " +
+          "novo com avec_free_slots e ofereça outro.",
+      };
     }
-    const first = feitos[0]!;
-    return {
-      ok: true,
-      agendamento: {
-        servico: opcao.oferta.rotulo,
-        dia_semana: weekdayOf(first.date),
-        data: first.date,
-        data_br: dataBr(first.date),
-        inicio: first.start_time,
-        termina_por_volta_de: feitos
-          .map((f) => f.end_time)
-          .sort()
-          .at(-1),
-        profissional: nomeDe(salao, opcao.principal) ?? first.professional,
-        status: first.status_name ?? first.status,
-      },
-      etapas: feitos.map(appointmentView),
-    };
+    const marcada = await marcarVisita(ctx, ready, salao, opcao, {
+      tool: "avec_book",
+      opcaoId: input.opcao_id,
+      note: input.note,
+      nomeCompleto: input.nome_completo,
+      repetir: "avec_book de novo com o mesmo opcao_id e nome_completo",
+    });
+    if (!marcada.ok) return marcada.falha;
+    // She booked the service she was waiting for: her entry leaves the waitlist.
+    void encerrarAoMarcar(ctx.organizationId, ctx.contatoDoTurno!, opcao.oferta.id, opcao.slots[0]!.data, new Date());
+    return visitaMarcadaView(salao, opcao, marcada.feitos);
   },
 };
+
+type FalhaDaMarcacao = { ok: false; code: string } & Record<string, unknown>;
+type BookableOption = NonNullable<ReturnType<typeof validarOpcao>>;
+
+/**
+ * Creates every step of a visit option in avec, in the recipe's order, and stops at the first
+ * failure. Each step has its own `Idempotency-Key`, from `chave(i)`.
+ */
+async function createSteps(
+  ctx: McpContext,
+  ready: Ready,
+  opcao: BookableOption,
+  opts: { tool: string; keyFor: (i: number) => unknown; note?: string; nomeCompleto?: string },
+): Promise<{ made: AvecAppointment[]; error?: { step: number; err: unknown } }> {
+  const made: AvecAppointment[] = [];
+  for (const [i, slot] of opcao.slots.entries()) {
+    try {
+      made.push(
+        await createAppointment(ready.config, {
+          phone: ready.phone,
+          // Who the client said will be served must match the record; the WhatsApp name only
+          // breaks a tie between records of the phone (Berseba/berseba-mayara-morales#28, #29).
+          clientName: opts.nomeCompleto ?? ready.name ?? undefined,
+          nameMustMatch: Boolean(opts.nomeCompleto),
+          slotId: slot.slotId,
+          note: i === 0 ? opts.note : undefined,
+          idempotencyKey: avecIdempotencyKey(ctx, opts.tool, opts.keyFor(i))!,
+        }),
+      );
+    } catch (err) {
+      return { made, error: { step: i, err } };
+    }
+  }
+  return { made };
+}
+
+/** `14:30`. */
+const formatHhmm = (minutes: number) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+
+/**
+ * Books every step of a visit option in avec, in the recipe's order. Shared by `avec_book` and
+ * the waitlist's acceptance; the idempotency keys keep the `avec_book` format.
+ */
+async function marcarVisita(
+  ctx: McpContext,
+  ready: Ready,
+  salao: Salao,
+  opcao: BookableOption,
+  opts: { tool: string; opcaoId: string; note?: string; nomeCompleto?: string; repetir: string },
+): Promise<{ ok: true; feitos: AvecAppointment[] } | { ok: false; falha: FalhaDaMarcacao }> {
+  const { made, error } = await createSteps(ctx, ready, opcao, {
+    tool: opts.tool,
+    // The name is in the key: after "which of the two records?", the retry is another write.
+    keyFor: (i) => ({ opcao_id: opts.opcaoId, etapa: i, nome: opts.nomeCompleto ?? null }),
+    note: opts.note,
+    nomeCompleto: opts.nomeCompleto,
+  });
+  if (error) {
+    const { step: i, err } = error;
+    const slot = opcao.slots[i]!;
+    if (i === 0) {
+      if (err instanceof AvecApiError && err.code === "ambiguous_client" && !opts.nomeCompleto) {
+        // Be proactive before handing off: the full name usually tells which record it is.
+        return {
+          ok: false,
+          falha: {
+            ok: false,
+            code: err.code,
+            handoff: false,
+            mensagem:
+              'o salão tem mais de uma ficha com este telefone. Pergunte com naturalidade: "Pra ' +
+              'eu confirmar aqui, qual é o nome completo de quem vai ser atendida?" e chame ' +
+              `${opts.repetir}.`,
+          },
+        };
+      }
+      const twice =
+        err instanceof AvecApiError && err.code === "slot_unavailable" && slotTakenBefore(ctx);
+      return { ok: false, falha: failure(err, { slotTakenTwice: twice, isWrite: true }) as FalhaDaMarcacao };
+    }
+    logger.warn("avec: visit booked in part", {
+      step: i,
+      code: err instanceof AvecApiError ? err.code : "unexpected",
+    });
+    return {
+      ok: false,
+      falha: {
+        ok: false,
+        code: err instanceof AvecApiError ? err.code : "internal_error",
+        handoff: true,
+        parcial: true,
+        mensagem:
+          "a visita ficou marcada só em parte. Não confirme o horário à cliente: diga que a " +
+          "nossa equipe de atendimento finaliza o agendamento e já responde por aqui. " +
+          HANDOFF_INSTRUCTION,
+        todo:
+          `Ficou marcado no avec: ${made.map((f) => `${f.service ?? "serviço"} ${dataBr(f.date)} ${f.start_time} (${f.professional ?? ""})`).join("; ")}. ` +
+          `Falta marcar a etapa ${i + 1} de ${opcao.oferta.rotulo} às ${formatHhmm(slot.inicio)} (${nomeDe(salao, slot.profissional) ?? "auxiliar"}): conferir e completar no avec, depois confirmar com a cliente.`,
+      },
+    };
+  }
+  return { ok: true, feitos: made };
+}
+
+/**
+ * `avec_reschedule` of a visit of several bookings. avec-api's `/reschedule` moves one booking
+ * at a time, so a whole visit is moved the safe way round: book every step of the new option
+ * first, and cancel the old bookings only after all of them exist. At no point is the client
+ * left with neither visit; when something fails halfway the answer says exactly what is in avec.
+ */
+async function moveVisit(
+  ctx: McpContext,
+  ready: Ready,
+  salao: Salao,
+  recipe: RecognizedVisit<AvecAppointment>,
+  opcao: BookableOption,
+  input: { appointment_id: string; opcao_id: string },
+) {
+  if (
+    opcao.oferta.id !== recipe.oferta.id ||
+    opcao.comprimento !== recipe.comprimento ||
+    opcao.principal !== recipe.principal
+  ) {
+    return OTHER_OPTION;
+  }
+  const oldBookings = recipe.bookings;
+  if (opcao.slots[0]!.data === oldBookings[0]!.date) return sameDayForTeam(recipe);
+  // A slot the waitlist is holding for another client is not hers to take.
+  const seguradas = await seguradasPorOutras(ctx);
+  const pontos = opcao.slots.map((s) => ({ profissional: s.profissional, data: s.data, inicio: s.inicio, fim: s.inicio + 1 }));
+  if (seguradas.length && sobrepoe(pontos, seguradas)) {
+    return {
+      ok: false,
+      code: "slot_unavailable",
+      handoff: false,
+      mensagem:
+        "esse horário acabou de ser oferecido a outra cliente da lista de espera. Busque horários de " +
+        "novo com avec_free_slots (remarcar_appointment_id) e ofereça outro.",
+    };
+  }
+
+  const wasAt = `${dataBr(oldBookings[0]!.date)} às ${oldBookings[0]!.start_time}`;
+  const { made, error } = await createSteps(ctx, ready, opcao, {
+    tool: "avec_reschedule",
+    keyFor: (i) => ({ ...input, etapa: i }),
+    note: `Remarcado pelo cliente via WhatsApp (a visita era ${wasAt}).`,
+  });
+  if (error) {
+    const { step: i, err } = error;
+    if (i === 0) {
+      // Nothing was booked: the old visit is untouched, the usual answers apply, except the
+      // booking-flow advice for `already_booked` (she has this service on the NEW day already).
+      if (err instanceof AvecApiError && err.code === "already_booked") {
+        return {
+          ok: false,
+          code: err.code,
+          handoff: false,
+          visita_antiga_mantida: true,
+          mensagem:
+            "a cliente já tem um desses serviços marcado nesse dia, em outra visita. A visita dela " +
+            "continua como estava: ofereça outro dia (avec_free_slots com remarcar_appointment_id).",
+        };
+      }
+      const twice =
+        err instanceof AvecApiError && err.code === "slot_unavailable" && slotTakenBefore(ctx);
+      return { ...failure(err, { slotTakenTwice: twice, isWrite: true }), visita_antiga_mantida: true };
+    }
+    const slot = opcao.slots[i]!;
+    logger.warn("avec: visit moved in part", {
+      step: i,
+      code: err instanceof AvecApiError ? err.code : "unexpected",
+    });
+    return {
+      ok: false,
+      code: err instanceof AvecApiError ? err.code : "internal_error",
+      handoff: true,
+      parcial: true,
+      visita_antiga_mantida: true,
+      mensagem:
+        "a visita nova ficou marcada só em parte, e a antiga continua marcada. Não confirme o novo " +
+        `horário: diga que, por enquanto, continua valendo o horário de ${wasAt}, e que a nossa ` +
+        "equipe de atendimento finaliza a remarcação e já responde por aqui. " +
+        HANDOFF_INSTRUCTION,
+      todo:
+        `A visita antiga continua marcada no avec: ${oldBookings.map(describeBooking).join("; ")}. ` +
+        `Da visita nova ficou marcado: ${made.map(describeBooking).join("; ")}. ` +
+        `Falta marcar a etapa ${i + 1} de ${opcao.oferta.rotulo} às ${formatHhmm(slot.inicio)} ` +
+        `(${nomeDe(salao, slot.profissional) ?? "auxiliar"})` +
+        (mayHaveWritten(err) ? ", que pode já ter entrado: conferir no avec" : "") +
+        ". Combinar com a cliente: completar a nova e cancelar a antiga, ou cancelar o que foi marcado da nova.",
+    };
+  }
+
+  const { cancelled, failed } = await cancelBookings(ctx, ready, oldBookings, {
+    tool: "avec_reschedule",
+    keyFor: (a) => ({ ...input, cancelar: a.id }),
+    reason: `Visita remarcada pelo cliente via WhatsApp para ${dataBr(made[0]!.date)} às ${made[0]!.start_time}.`,
+  });
+  return {
+    ...visitaMarcadaView(salao, opcao, made),
+    aviso: "os appointment_id mudaram: use os deste resultado daqui em diante.",
+    ...(failed.length
+      ? {
+          handoff: true,
+          visita_antiga_cancelada_em_parte: true,
+          mensagem:
+            "a visita nova está marcada: confirme o novo horário à cliente, sem falar de erro nem " +
+            "de sistema. Depois chame crm_request_human_handoff com o todo: a visita antiga não " +
+            "saiu toda do avec e a equipe cancela o que sobrou.",
+          todo:
+            `A visita nova já está marcada no avec: ${made.map(describeBooking).join("; ")}. ` +
+            (cancelled.length ? `Da antiga, já cancelado: ${cancelled.map(describeBooking).join("; ")}. ` : "") +
+            `Cancelar no avec o que sobrou da antiga: ${failed.map((f) => describeBooking(f.a)).join("; ")}` +
+            (failed.some((f) => mayHaveWritten(f.err)) ? " (pode já ter sido cancelado: conferir)" : "") +
+            ".",
+        }
+      : {}),
+  };
+}
+
+function visitaMarcadaView(
+  salao: Salao,
+  opcao: NonNullable<ReturnType<typeof validarOpcao>>,
+  feitos: AvecAppointment[],
+) {
+  const first = feitos[0]!;
+  return {
+    ok: true as const,
+    agendamento: {
+      servico: opcao.oferta.rotulo,
+      dia_semana: weekdayOf(first.date),
+      data: first.date,
+      data_br: dataBr(first.date),
+      inicio: first.start_time,
+      termina_por_volta_de: feitos
+        .map((f) => f.end_time)
+        .sort()
+        .at(-1),
+      profissional: nomeDe(salao, opcao.principal) ?? first.professional,
+      status: first.status_name ?? first.status,
+    },
+    etapas: feitos.map(appointmentView),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// waitlist (lib/integrations/avec/lista-de-espera*.ts)
+// ---------------------------------------------------------------------------
+
+const hora = horaSchema.optional();
+
+const waitlistShape = {
+  acao: z
+    .enum(["entrar", "aceitar", "recusar", "sair"])
+    .describe("aceitar = ela disse SIM à vaga oferecida; recusar = não quer essa vaga; sair = não quer mais a lista."),
+  servico: z.string().trim().max(40).optional().describe("Código de avec_find_services."),
+  comprimento: z.enum(["curto", "medio", "longo", "extra_longo"]).optional(),
+  profissional: z.string().trim().max(60).optional().describe("Só se ela pediu uma."),
+  data_de: date.describe("Primeiro dia em que ela pode vir."),
+  data_ate: date.describe("Último dia (um dia só: igual a data_de)."),
+  depois_de: hora.describe('Começar a partir de, ex.: "14:00".'),
+  ate: hora.describe('Começar no máximo até, ex.: "11:00".'),
+  substitui_data: date.describe("Se ela quer adiantar um horário que já tem: o dia dele (cancelado no SIM)."),
+  observacao: freeText("Algo que a equipe precisa saber."),
+  mesmo_assim: z.boolean().optional().describe("Ela recusou as opções de ha_horario."),
+  nome_completo: z.string().trim().min(3).max(120).optional().describe("Só se a ferramenta pedir."),
+};
+
+type PedidoDaTool = { servico: string; comprimento: Comprimento | null; profissional: string | null };
+
+const LISTA_DESLIGADA = {
+  ok: false,
+  handoff: false,
+  motivo: "lista_desligada",
+  mensagem:
+    "a lista de espera não está ligada neste salão. Não ofereça lista de espera: siga a regra de quando não há horário.",
+};
+
+export const avecWaitlist: McpToolDefinition<typeof waitlistShape> = {
+  name: "avec_waitlist",
+  description:
+    "Lista de espera do salão para a cliente DESTA conversa. entrar: sem o horário que ela quer, " +
+    "ofereça antes o mais próximo; se ela preferir esperar (ou adiantar um horário que já tem), " +
+    "coloque com serviço, dias e faixa de horário. Quando abrir vaga, o sistema chama uma pessoa " +
+    "por vez aqui, com prazo. aceitar: ela respondeu SIM à vaga; marca e confirma no avec.",
+  inputSchema: waitlistShape,
+  category: "write",
+  requiresRole: "ai_operator",
+  requiresScope: "mcp:write",
+  redigirParaAuditoria: (args) => redactFreeText("nome_completo")(redactFreeText("observacao")(args)),
+  handler: async (input, ctx) => {
+    const ready = await prepare(ctx);
+    if ("ok" in ready) return ready;
+    const salao = salaoDa(ctx.organizationId);
+    if (!salao) return SEM_OFERTAS;
+    const admin = createAdminClient();
+    const org = ctx.organizationId;
+    const contato = ctx.contatoDoTurno!;
+    const config = await configDaEsperaAvec(admin, org);
+    if (!config) return LISTA_DESLIGADA;
+    const agora = new Date();
+    try {
+      if (input.acao === "entrar") return await entrarNaLista(ctx, ready, salao, admin, config, input, agora);
+      if (input.acao === "aceitar") return await aceitarVaga(ctx, ready, salao, admin, agora, input.nome_completo);
+      if (input.acao === "recusar") {
+        const oferta = await ofertaAbertaDe(admin, org, contato);
+        if (!oferta) return SEM_OFERTA_ABERTA;
+        await repoSupabase(admin).voltarParaFila(org, oferta.id, oferta.chave, agora);
+        dispararBuscaDaEspera(org);
+        return {
+          ok: true,
+          mensagem: "ela continua na lista para outras vagas. Diga isso a ela com carinho.",
+        };
+      }
+      // sair
+      let saida = admin
+        .from("avec_waitlist")
+        .update({ status: "cancelled", encerrada_em: agora.toISOString(), updated_at: agora.toISOString() })
+        .eq("organization_id", org)
+        .eq("contact_id", contato)
+        .in("status", ["waiting", "offered"]);
+      if (input.servico) saida = saida.eq("pedido->>servico", input.servico);
+      const { data, error } = await saida.select("id, status");
+      if (error) throw new Error(error.message);
+      dispararBuscaDaEspera(org);
+      return { ok: true, removidas: (data ?? []).length };
+    } catch (err) {
+      return failure(err);
+    }
+  },
+};
+
+const SEM_OFERTA_ABERTA = {
+  ok: false,
+  handoff: false,
+  motivo: "sem_oferta",
+  mensagem:
+    "não há vaga da lista de espera oferecida a ela agora. Se ela quer marcar, busque com avec_free_slots.",
+};
+
+async function ofertaAbertaDe(
+  admin: ReturnType<typeof createAdminClient>,
+  org: string,
+  contato: string,
+): Promise<{ id: string; chave: string | null; expira: Date; oferta: OfertaGuardada; substituiData: string | null } | null> {
+  const { data, error } = await admin
+    .from("avec_waitlist")
+    .select("id, oferta, oferta_chave, oferta_expira_em, substitui_data")
+    .eq("organization_id", org)
+    .eq("contact_id", contato)
+    .eq("status", "offered")
+    .order("ofertada_em", { ascending: false })
+    .limit(1);
+  if (error) throw new Error(error.message);
+  const linha = (data ?? [])[0] as Record<string, unknown> | undefined;
+  const oferta = lerOferta(linha?.oferta);
+  if (!linha || !oferta || typeof linha.oferta_expira_em !== "string") return null;
+  return {
+    id: String(linha.id),
+    chave: typeof linha.oferta_chave === "string" ? linha.oferta_chave : null,
+    expira: new Date(linha.oferta_expira_em),
+    oferta,
+    substituiData: typeof linha.substitui_data === "string" ? linha.substitui_data : null,
+  };
+}
+
+async function entrarNaLista(
+  ctx: McpContext,
+  ready: { config: AvecConfig; phone: string; name: string | null },
+  salao: Salao,
+  admin: ReturnType<typeof createAdminClient>,
+  config: ConfigDaListaDeEspera,
+  input: z.infer<z.ZodObject<typeof waitlistShape>>,
+  agora: Date,
+) {
+  const hoje = hojeEmBrasilia(agora);
+  if (!input.servico || !input.data_de) {
+    return {
+      ok: false,
+      handoff: false,
+      mensagem: "para entrar na lista, mande servico e data_de (e data_ate, se ela pode em mais de um dia).",
+    };
+  }
+  const dataAte = input.data_ate ?? input.data_de;
+  if (input.data_de < hoje || dataAte < input.data_de || dataAte > addDays(hoje, MAX_DIAS_A_FRENTE)) {
+    return {
+      ok: false,
+      handoff: false,
+      mensagem: `confira os dias com a cliente: de hoje (${dataBr(hoje)}) em diante, até ${MAX_DIAS_A_FRENTE} dias.`,
+    };
+  }
+  if (input.depois_de && input.ate && input.ate < input.depois_de) {
+    return { ok: false, handoff: false, mensagem: "a faixa de horário está invertida: confira com a cliente." };
+  }
+  const pedidoBruto: PedidoDaTool = {
+    servico: input.servico,
+    comprimento: input.comprimento ?? null,
+    profissional: input.profissional ?? null,
+  };
+  const conferido = conferirPedido(salao, pedidoBruto);
+  if (!conferido.ok) {
+    const oferta = ofertaPorId(salao, input.servico);
+    const mensagens: Record<string, string> = {
+      servico_desconhecido: "serviço desconhecido: use o campo servico de avec_find_services.",
+      precisa_comprimento:
+        "este serviço depende do comprimento do cabelo: pergunte se é curto, médio, longo ou extra longo.",
+      profissional_nao_faz: `essa profissional não faz este serviço aqui. Quem faz: ${(oferta?.porProfissional ?? [])
+        .map((p) => nomeDe(salao, p.profissional))
+        .join(", ")}. Pergunte à cliente.`,
+      comprimento_com_a_equipe: "esse comprimento fica com a equipe: " + HANDOFF_INSTRUCTION,
+    };
+    return {
+      ok: false,
+      handoff: conferido.motivo === "comprimento_com_a_equipe",
+      mensagem: mensagens[conferido.motivo],
+    };
+  }
+  // A named professional is stored by id; "any" stays null.
+  const pedido = {
+    servico: input.servico,
+    comprimento: conferido.comprimento,
+    profissional: input.profissional && conferido.principais.length === 1 ? conferido.principais[0]! : null,
+  };
+  const inscricao: InscricaoAvec = {
+    id: "nova",
+    contactId: ctx.contatoDoTurno!,
+    pedido,
+    dataDe: input.data_de,
+    dataAte,
+    depoisDe: input.depois_de ?? null,
+    ate: input.ate ?? null,
+    substituiData: input.substitui_data ?? null,
+    ordem: 0,
+    createdAt: agora,
+    recusadas: [],
+  };
+
+  // A slot that serves her already exists: offer it now instead of making her wait. When she
+  // turned those down (`mesmo_assim`), they are remembered as refused.
+  const recusadasAoEntrar: string[] = [];
+  const janela = janelaDeBusca(inscricao, hoje);
+  if (janela) {
+    const opcoes = (await opcoesDoPedido(ready.config, salao, pedido, janela.de, janela.ate)) ?? [];
+    const seguradas = await ocupacoesSeguradasPorOutras(admin, ctx.organizationId, ctx.contatoDoTurno!, agora);
+    const livres = opcoes
+      .filter((o) => motivoParaNaoServir(inscricao, o, seguradas, agora, config) === null)
+      .sort((a, b) => a.data.localeCompare(b.data) || a.inicio.localeCompare(b.inicio))
+      .slice(0, MAX_OPCOES);
+    if (input.mesmo_assim) recusadasAoEntrar.push(...livres.map(chaveDaVaga));
+    else if (livres.length) {
+      return {
+        ok: false,
+        handoff: false,
+        motivo: "ha_horario",
+        mensagem:
+          "há horário livre no que ela pediu: ofereça estas opções (para marcar, avec_book com o opcao_id). " +
+          "Só coloque na lista se ela não quiser nenhuma.",
+        opcoes: livres.map((o) => opcaoView(salao, o)),
+      };
+    }
+  }
+
+  const linha = {
+    pedido,
+    data_de: input.data_de,
+    data_ate: dataAte,
+    depois_de: input.depois_de ?? null,
+    ate: input.ate ?? null,
+    substitui_data: input.substitui_data ?? null,
+    observacoes: input.observacao ?? null,
+    updated_at: agora.toISOString(),
+  };
+  const { data: existente, error: erroLeitura } = await admin
+    .from("avec_waitlist")
+    .select("id, recusadas")
+    .eq("organization_id", ctx.organizationId)
+    .eq("contact_id", ctx.contatoDoTurno!)
+    .eq("pedido->>servico", pedido.servico)
+    .in("status", ["waiting", "offered"])
+    .limit(1);
+  if (erroLeitura) throw new Error(erroLeitura.message);
+  const jaEstava = (existente ?? [])[0] as { id: string; recusadas: string[] | null } | undefined;
+  // The slots she turned down now join the ones she refused before.
+  const recusadas = [...new Set([...(jaEstava?.recusadas ?? []), ...recusadasAoEntrar])].slice(-50);
+  if (recusadas.length) Object.assign(linha, { recusadas });
+  const { error } = jaEstava
+    ? await admin
+        .from("avec_waitlist")
+        .update(linha)
+        .eq("organization_id", ctx.organizationId)
+        .eq("id", jaEstava.id)
+    : await admin.from("avec_waitlist").insert({
+        ...linha,
+        organization_id: ctx.organizationId,
+        contact_id: ctx.contatoDoTurno!,
+        created_by_kind: "ai",
+      });
+  if (error) throw new Error(error.message);
+  return {
+    ok: true,
+    inscricao: {
+      servico: ofertaPorId(salao, pedido.servico)?.rotulo ?? pedido.servico,
+      profissional: pedido.profissional ? nomeDe(salao, pedido.profissional) : "qualquer profissional",
+      dias: input.data_de === dataAte ? dataBr(input.data_de) : `${dataBr(input.data_de)} a ${dataBr(dataAte)}`,
+      horario:
+        input.depois_de || input.ate
+          ? [input.depois_de ? `a partir das ${input.depois_de}` : null, input.ate ? `até as ${input.ate}` : null]
+              .filter(Boolean)
+              .join(" ")
+          : "qualquer horário",
+      ...(input.substitui_data ? { adiantar_o_horario_de: dataBr(input.substitui_data) } : {}),
+      ja_estava_na_lista: Boolean(jaEstava),
+    },
+    mensagem:
+      "Diga que ela está na lista de espera e que, se abrir um horário, você chama aqui na hora. " +
+      "Não prometa que vai abrir.",
+  };
+}
+
+/** How long an accepted offer stays held while avec books it. */
+const PRAZO_DA_MARCACAO_MS = 5 * 60_000;
+
+async function aceitarVaga(
+  ctx: McpContext,
+  ready: { config: AvecConfig; phone: string; name: string | null },
+  salao: Salao,
+  admin: ReturnType<typeof createAdminClient>,
+  agora: Date,
+  nomeCompleto?: string,
+) {
+  const org = ctx.organizationId;
+  const aberta = await ofertaAbertaDe(admin, org, ctx.contatoDoTurno!);
+  if (!aberta) return SEM_OFERTA_ABERTA;
+  if (aberta.expira.getTime() <= agora.getTime()) {
+    return {
+      ok: false,
+      handoff: false,
+      motivo: "oferta_vencida",
+      mensagem:
+        "o prazo dessa vaga já passou e ela pode ter ido para a próxima da lista. Peça desculpas e busque " +
+        "horários com avec_free_slots.",
+    };
+  }
+  // Claim it: the cron cannot expire it while avec books, and a second accept finds it claimed.
+  const { data: reivindicada, error: erroClaim } = await admin
+    .from("avec_waitlist")
+    // Never shortens the hold: at least 5 more minutes, or the deadline she was given.
+    .update({
+      oferta_expira_em: new Date(
+        Math.max(aberta.expira.getTime(), agora.getTime() + PRAZO_DA_MARCACAO_MS),
+      ).toISOString(),
+    })
+    .eq("organization_id", org)
+    .eq("id", aberta.id)
+    .eq("status", "offered")
+    .gt("oferta_expira_em", agora.toISOString())
+    .select("id");
+  if (erroClaim) throw new Error(erroClaim.message);
+  if ((reivindicada ?? []).length !== 1) {
+    return {
+      ok: false,
+      handoff: false,
+      motivo: "oferta_vencida",
+      mensagem:
+        "o prazo dessa vaga já passou e ela pode ter ido para a próxima da lista. Peça desculpas e busque " +
+        "horários com avec_free_slots.",
+    };
+  }
+  const opcao = validarOpcao(salao, aberta.oferta.opcao_id);
+  if (!opcao) return failure(new Error("avec_waitlist: stored offer no longer matches the recipes"));
+  if (!avecIdempotencyKey(ctx, "avec_waitlist", { espera: aberta.id })) return NO_JOB;
+
+  const marcada = await marcarVisita(ctx, ready, salao, opcao, {
+    tool: "avec_waitlist",
+    opcaoId: aberta.oferta.opcao_id,
+    note: "Encaixe da lista de espera",
+    nomeCompleto,
+    repetir: 'avec_waitlist de novo com acao "aceitar" e nome_completo',
+  });
+  if (!marcada.ok) {
+    if (marcada.falha.code === "slot_unavailable") {
+      await repoSupabase(admin).voltarParaFila(org, aberta.id, aberta.chave, agora);
+      return {
+        ok: false,
+        handoff: false,
+        motivo: "vaga_perdida",
+        mensagem:
+          "alguém ocupou esse horário antes. Peça desculpas com carinho: ela continua na lista e você chama " +
+          "de novo quando abrir outro.",
+      };
+    }
+    return marcada.falha;
+  }
+
+  const avisos: string[] = [];
+  const first = marcada.feitos[0]!;
+  try {
+    await confirmAppointment(ready.config, {
+      appointmentId: first.id,
+      phone: ready.phone,
+      idempotencyKey: avecIdempotencyKey(ctx, "avec_waitlist", { espera: aberta.id, confirmar: true })!,
+    });
+  } catch (err) {
+    logger.warn("avec_waitlist: booked but not confirmed", {
+      code: err instanceof AvecApiError ? err.code : "unexpected",
+    });
+    avisos.push("O horário ficou marcado, mas não consegui deixar como Confirmado no avec.");
+  }
+
+  const canceladas: string[] = [];
+  let todo: string | null = null;
+  if (aberta.substituiData && aberta.substituiData !== first.date) {
+    try {
+      const antigas = (
+        await listAppointments(ready.config, {
+          phone: ready.phone,
+          from: aberta.substituiData,
+          to: aberta.substituiData,
+        })
+      ).filter((a) => a.status !== null && CHANGEABLE_STATUS.has(a.status));
+      // The API hides who each booking is for. More bookings that day than this recipe's steps
+      // may be someone else on the same phone (a daughter): the team cancels the right one.
+      if (antigas.length > opcao.slots.length) throw new Error("old day has more than one visit");
+      for (const a of antigas) {
+        await cancelAppointment(ready.config, {
+          appointmentId: a.id,
+          phone: ready.phone,
+          reason: "Adiantado pela lista de espera",
+          idempotencyKey: avecIdempotencyKey(ctx, "avec_waitlist", { espera: aberta.id, cancelar: a.id })!,
+        });
+        canceladas.push(`${a.service ?? "serviço"} ${dataBr(a.date)} ${a.start_time}`);
+      }
+    } catch (err) {
+      logger.warn("avec_waitlist: old visit not cancelled", {
+        code: err instanceof AvecApiError ? err.code : "unexpected",
+      });
+      todo = `Cancelar no avec o horário antigo da cliente em ${dataBr(aberta.substituiData)} (ela foi encaixada antes pela lista de espera).`;
+    }
+  }
+
+  const { error } = await admin
+    .from("avec_waitlist")
+    .update({
+      status: "booked",
+      oferta_chave: null,
+      resultado: {
+        agendamentos: marcada.feitos.map((f) => f.id),
+        data: first.date,
+        inicio: first.start_time,
+        canceladas,
+      },
+      encerrada_em: agora.toISOString(),
+      updated_at: agora.toISOString(),
+    })
+    .eq("organization_id", org)
+    .eq("id", aberta.id)
+    .eq("status", "offered");
+  if (error) logger.warn("avec_waitlist: booked but the entry was not closed", { error: error.message });
+  if (canceladas.length) dispararBuscaDaEspera(org);
+
+  return {
+    ...visitaMarcadaView(salao, opcao, marcada.feitos),
+    ...(canceladas.length ? { horario_antigo_cancelado: canceladas } : {}),
+    ...(avisos.length ? { avisos } : {}),
+    ...(todo ? { handoff: true, todo, mensagem: "confirme o novo horário à cliente. " + HANDOFF_INSTRUCTION } : {}),
+  };
+}

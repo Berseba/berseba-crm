@@ -17,7 +17,9 @@ import {
 } from "@/lib/channels";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { previaDaMensagem } from "@/lib/messaging/previa-da-mensagem";
+import { managerMayAlterAiMessage } from "@/lib/messaging/ai-message-correction.berseba";
 import { createClient } from "@/lib/supabase/server";
+import { enderecoDaUltimaRecebida } from "@/lib/channels/endereco-da-ultima-recebida";
 
 export const dynamic = "force-dynamic";
 
@@ -48,8 +50,10 @@ async function alterar(req: NextRequest, ctx: Ctx, acao: "edit" | "revoke"): Pro
 
   // O WhatsApp só deixa o autor alterar uma mensagem própria. A UI esconde o
   // gesto dos demais, mas esta guarda no servidor impede chamar a rota à mão.
-  if (message.direction !== "outbound" || !["user", "crm"].includes(message.sent_via)
-    || message.sent_by_user_id !== authz.user.id || !message.external_id
+  // Berseba: a manager+ may also alter what the AI agent sent (Jordão go-live supervision).
+  const ownMessage = ["user", "crm"].includes(message.sent_via) && message.sent_by_user_id === authz.user.id;
+  const aiMessageByManager = managerMayAlterAiMessage(message.sent_via, authz.org.role);
+  if (message.direction !== "outbound" || !(ownMessage || aiMessageByManager) || !message.external_id
     || message.revoked_at || !["sent", "delivered", "read"].includes(message.status)
     || (acao === "edit" && message.type !== "text")) {
     return fail("forbidden", t("Esta mensagem não pode ser alterada."), 403, { requestId });
@@ -85,13 +89,22 @@ async function alterar(req: NextRequest, ctx: Ctx, acao: "edit" | "revoke"): Pro
     return fail("channel_unavailable", t("WhatsApp indisponível no momento."), 503, { requestId });
   }
 
+  // Ficha com telefone extra: o endereço é o da última mensagem recebida (o
+  // número que a pessoa escreveu). A porta de canal decide quem tem isso.
+  const ultimoRecebidoChatId = await enderecoDaUltimaRecebida(supabase, {
+    provider: session?.provider,
+    isGroup: conversation.is_group,
+    organizationId: authz.org.orgId,
+    conversationId: conversation.id,
+    contactId: conversation.contact_id,
+  });
   const alvo = {
     organizationId: authz.org.orgId,
     sessionRef,
     externalId: message.external_id,
     recipient: adapter.resolveRecipient({
       isGroup: false, groupChatId: null, phoneNumber: contact?.phone_number,
-      waIdentity: contact?.wa_identity, waLid: contact?.wa_lid,
+      waIdentity: contact?.wa_identity, waLid: contact?.wa_lid, ultimoRecebidoChatId,
     }),
   };
   try {
@@ -133,7 +146,20 @@ async function alterar(req: NextRequest, ctx: Ctx, acao: "edit" | "revoke"): Pro
     action: acao === "edit" ? "message.edited" : "message.revoked",
     actorUserId: authz.user.id, organizationId: authz.org.orgId,
     resourceType: "message", resourceId: id, requestId,
-    metadata: { conversation_id: message.conversation_id },
+    metadata: {
+      conversation_id: message.conversation_id,
+      direction: message.direction,
+      external_id: message.external_id,
+      // Berseba: shows when a person altered a message the AI agent sent.
+      sent_via: message.sent_via,
+      // O CORPO NÃO ENTRA AQUI, de propósito: `api_audit_log` é append-only, com
+      // retenção de 5 anos, e sobrevive ao apagamento da organização — copiar o
+      // texto criaria dado pessoal fora do alcance da cascata de anonimização. A
+      // trilha guarda o EVENTO (quem apagou, qual mensagem, quando, e que o
+      // conteúdo foi preservado); o texto fica na linha, onde a retenção e o
+      // pedido de LGPD o alcançam.
+      conteudo_preservado: true,
+    },
   });
   return ok(updated, { requestId });
 }

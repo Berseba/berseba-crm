@@ -92,8 +92,17 @@ import {
   type ClienteDaCascata,
   type ResultadoDaVarredura,
 } from "@/lib/lgpd/cascata";
+import {
+  BUCKET_DOS_ARQUIVOS_DA_ABORDAGEM,
+  type ArquivoDaAbordagemNoBucket,
+  type ClienteDeStorageDaAbordagem,
+  drenarArquivosOrfaosDaAbordagem,
+  type FonteDaProspeccao,
+  type ResultadoDoDrenoDaAbordagem,
+} from "@/lib/prospecting/arquivos-orfaos-da-abordagem";
 import { runUnmatchedClickRetention } from "@/lib/plataformas-de-anuncio/click-ref-retention";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { lerPaginado } from "@/lib/supabase/pagina";
 
 export const dynamic = "force-dynamic";
 
@@ -122,6 +131,10 @@ export interface ResultadoDaRetencao {
   auditoria_tem_resto: boolean;
   /** Os nonces de OAuth do Google já queimados (migration 0190). */
   nonces_apagados: number;
+  /** As chaves de idempotência vencidas há mais de 1 dia (migration 9506, #1613). */
+  chaves_de_idempotencia_apagadas: number;
+  lotes_chaves_de_idempotencia: number;
+  chaves_de_idempotencia_tem_resto: boolean;
   /** O espelho da agenda conectada — cache com prazo (migration 0187). */
   espelho_apagado: number;
   lotes_espelho: number;
@@ -138,6 +151,10 @@ export interface ResultadoDaRetencao {
   avisos_de_caso_apagados: number;
   lotes_avisos_de_caso: number;
   avisos_de_caso_tem_resto: boolean;
+  /** O registro de entrega do aviso de agendamento no WhatsApp do dono (0753). */
+  avisos_de_agendamento_apagados: number;
+  lotes_avisos_de_agendamento: number;
+  avisos_de_agendamento_tem_resto: boolean;
   /** O candidato de prospecção nativa vencido (migration 0408, issue #1313). */
   prospeccao_apagada: number;
   lotes_prospeccao: number;
@@ -195,6 +212,20 @@ export interface ResultadoDaRetencao {
   lotes_checkpoints: number;
   checkpoints_tem_resto: boolean;
   retencao_checkpoints_dias: number;
+  /**
+   * O traço do turno vencido (migration 9021, issue #3201) — uma linha por
+   * execução do agente, e a poda de MAIOR volume da rodada depois da telemetria.
+   *
+   * Sem janela própria de propósito: a issue #3201 deixou aberta a escolha
+   * ("variável nova ou a janela da telemetria?") e a resposta é a segunda — o
+   * traço É telemetria da IA. `retencao_traco_dias` está no relatório porque
+   * quem lê a rodada precisa ver o prazo que foi APLICADO, e não deduzi-lo do
+   * nome de outra poda.
+   */
+  tracos_apagados: number;
+  lotes_tracos: number;
+  tracos_tem_resto: boolean;
+  retencao_traco_dias: number;
   retencao_fila_dias: number;
   retencao_auditoria_dias: number;
   retencao_espelho_dias: number;
@@ -204,6 +235,19 @@ export interface ResultadoDaRetencao {
   retencao_prospeccao_dias: number;
   retencao_observacoes_do_jev_dias: number;
   retencao_candidatos_do_golden_dias: number;
+  /**
+   * ARQUIVOS ÓRFÃOS DA PRIMEIRA ABORDAGEM removidos do Storage nesta rodada
+   * (#5139). A limpeza é o buraco que `fn_enfileirar_midia_vencida` não
+   * alcança: ela só enxerga LINHAS de banco, e o arquivo que nenhuma campanha
+   * referencia não tem linha. Aqui o bucket é listado direto.
+   *
+   * `removidos` é a contagem; `trilha` é o caminho e os bytes de cada um (os
+   * bytes só aparecem quando o `list` do Storage informa o tamanho). A trilha
+   * entra no metadata do `retention.sweep_run`.
+   */
+  arquivos_orfaos_da_abordagem_removidos: number;
+  arquivos_orfaos_da_abordagem_bytes: number;
+  arquivos_orfaos_da_abordagem_trilha: Array<{ caminho: string; bytes: number | null }>;
   /** Avisos de configuração — nunca ausentes em silêncio quando existem. */
   avisos: string[];
   /**
@@ -226,16 +270,19 @@ export interface PodaDb {
       | "fn_expurgar_auditoria_vencida"
       | "fn_expurgar_espelho_da_agenda"
       | "fn_expurgar_nonces_de_oauth"
+      | "fn_expurgar_chaves_de_idempotencia_vencidas"
       | "fn_expurgar_conversa_do_caso_vencida"
       | "fn_expurgar_passagens_vencidas"
       | "fn_expurgar_avisos_de_caso_vencidos"
+      | "fn_expurgar_avisos_de_agendamento_vencidos"
       | "fn_expurgar_prospeccao_vencida"
       | "fn_expurgar_observacoes_do_jev"
       | "fn_expurgar_candidatos_do_golden"
       | "fn_expurgar_telemetria_de_ia_vencida"
       | "fn_expurgar_ritmo_de_envio_vencido"
       | "fn_expurgar_copias_enviadas_vencidas"
-      | "fn_expurgar_checkpoints_superados",
+      | "fn_expurgar_checkpoints_superados"
+      | "fn_expurgar_traco_do_turno_vencido",
     args: { p_retencao_dias: number; p_limite: number },
   ): Promise<{ data: number | null; error: { message: string } | null }>;
   /**
@@ -293,16 +340,19 @@ async function drenar(
     | "fn_expurgar_auditoria_vencida"
     | "fn_expurgar_espelho_da_agenda"
     | "fn_expurgar_nonces_de_oauth"
+    | "fn_expurgar_chaves_de_idempotencia_vencidas"
     | "fn_expurgar_conversa_do_caso_vencida"
     | "fn_expurgar_passagens_vencidas"
     | "fn_expurgar_avisos_de_caso_vencidos"
+    | "fn_expurgar_avisos_de_agendamento_vencidos"
     | "fn_expurgar_prospeccao_vencida"
     | "fn_expurgar_observacoes_do_jev"
     | "fn_expurgar_candidatos_do_golden"
     | "fn_expurgar_telemetria_de_ia_vencida"
     | "fn_expurgar_ritmo_de_envio_vencido"
     | "fn_expurgar_copias_enviadas_vencidas"
-    | "fn_expurgar_checkpoints_superados",
+    | "fn_expurgar_checkpoints_superados"
+    | "fn_expurgar_traco_do_turno_vencido",
   dias: number,
 ): Promise<{ apagadas: number; lotes: number; temResto: boolean }> {
   let apagadas = 0;
@@ -484,6 +534,13 @@ export async function podarHistorico(
     OUTBOUND_COPIES_RETENTION_DAYS?: string;
     LEAD_CHECKPOINT_RETENTION_DAYS?: string;
   },
+  /**
+   * A limpeza de arquivos órfãos da abordagem (#5139), injetada pelo `handle`
+   * porque depende do client de Storage, não do `PodaDb` das podas de banco.
+   * Ausente nos testes antigos que medem só as podas — o dreno é simplesmente
+   * pulado, como se a instalação não tivesse nenhum arquivo a varrer.
+   */
+  arquivosOrfaosDaAbordagem?: () => Promise<ResultadoDoDrenoDaAbordagem>,
 ): Promise<ResultadoDaRetencao> {
   const fila = interpretarRetencao(ambiente.JOB_QUEUE_RETENTION_DAYS, {
     chave: "JOB_QUEUE_RETENTION_DAYS",
@@ -581,6 +638,17 @@ export async function podarHistorico(
   // cresceria para sempre, uma linha por conexão tentada, num produto que se
   // instala e ninguém monitora.
   const nonces = await executarDreno(falhas, "fn_expurgar_nonces_de_oauth", () => drenar(db, "fn_expurgar_nonces_de_oauth", 1), zerado);
+  // As chaves de idempotência vencidas (migration 9506, #1613): ninguém as lê
+  // depois de vencer (`lib/api/idempotency.ts` só aceita `expires_at > now()`),
+  // e sem esta linha a tabela só crescia, com o recibo de cada envio dentro.
+  // Mesma folga de 1 dia dos nonces: a reserva vale 60 s e o recibo 24 h, e a
+  // linha recém-vencida pode ser a de um envio ainda gravando o recibo.
+  const chavesDeIdempotencia = await executarDreno(
+    falhas,
+    "fn_expurgar_chaves_de_idempotencia_vencidas",
+    () => drenar(db, "fn_expurgar_chaves_de_idempotencia_vencidas", 1),
+    zerado,
+  );
   // Quinta poda: a conversa da equipe com a IA sobre um caso (migration 0281).
   // O piso de 90 dias mora no CORPO da função; o número daqui é o que o
   // operador pediu, já elevado, e é ele que aparece no relatório da rodada.
@@ -596,6 +664,10 @@ export async function podarHistorico(
   // poda aqui é volume de operação — e é a poda de horizonte mais curto das
   // sete, porque a única pergunta que a linha responde é de semanas.
   const avisosDeCaso = await executarDreno(falhas, "fn_expurgar_avisos_de_caso_vencidos", () => drenar(db, "fn_expurgar_avisos_de_caso_vencidos", avisoDeCaso.dias), zerado);
+  // A do aviso de agendamento (0753) é a mesma pergunta de semanas sobre o
+  // mesmo canal, e por isso segue o MESMO knob e o mesmo piso do aviso de caso:
+  // dois knobs para "o aviso saiu?" seriam dois números para o operador errar.
+  const avisosDeAgendamento = await executarDreno(falhas, "fn_expurgar_avisos_de_agendamento_vencidos", () => drenar(db, "fn_expurgar_avisos_de_agendamento_vencidos", avisoDeCaso.dias), zerado);
   // Oitava poda: o candidato de prospecção nativa vencido (migration 0408,
   // issue #1313). Padrão 365 / piso 90 — decisão do dono, alinhada ao
   // horizonte da conversa do caso e da captação. O piso mora no CORPO da
@@ -630,18 +702,58 @@ export async function podarHistorico(
   // livro-razão de idempotência dos gatilhos de tempo, e podá-lo reenviaria
   // WhatsApp.
   const telemetriaDrenada = await executarDreno(falhas, "fn_expurgar_telemetria_de_ia_vencida", () => drenar(db, "fn_expurgar_telemetria_de_ia_vencida", telemetriaDeIa.dias), zerado);
+  // O traço do turno (migration 9021, issue #3201): a tabela que a 0721 passou a
+  // alimentar uma vez por execução do agente e que não aparecia em poda nenhuma.
+  // Vai com `telemetriaDeIa.dias` DE PROPÓSITO — um traço é telemetria da IA, e
+  // o preço de escolher a janela compartilhada (não dá para guardá-lo por mais
+  // tempo que as chamadas de LLM sem separar depois) está escrito no cabeçalho
+  // da migration 9021. O piso de 100 continua no CORPO da função: trocar o knob
+  // por "1" aqui não apaga investigação de turno com menos de 100 dias.
+  const tracosDrenados = await executarDreno(falhas, "fn_expurgar_traco_do_turno_vencido", () => drenar(db, "fn_expurgar_traco_do_turno_vencido", telemetriaDeIa.dias), zerado);
   const ritmoDrenado = await executarDreno(falhas, "fn_expurgar_ritmo_de_envio_vencido", () => drenar(db, "fn_expurgar_ritmo_de_envio_vencido", ritmoDeEnvio.dias), zerado);
   const copiasDrenadas = await executarDreno(falhas, "fn_expurgar_copias_enviadas_vencidas", () => drenar(db, "fn_expurgar_copias_enviadas_vencidas", copiasEnviadas.dias), zerado);
   const checkpointsDrenados = await executarDreno(falhas, "fn_expurgar_checkpoints_superados", () => drenar(db, "fn_expurgar_checkpoints_superados", checkpoints.dias), zerado);
+
+  // A DÉCIMA SÉTIMA etapa não é poda de banco: é a limpeza do Storage que a
+  // #5139 pediu. O arquivo da primeira abordagem sobe para `{org}/prospecting/`
+  // assim que é escolhido, e trocar de arquivo/desistir/apagar a campanha deixa
+  // o anterior no bucket para sempre. `fn_enfileirar_midia_vencida` não o vê
+  // porque ela só enxerga linhas de banco — o órfão não tem linha. Mesmo desenho
+  // das irmãs: nome próprio, falha vira linha em `falhas`, a rodada SEGUE.
+  //
+  // Falha POR ORGANIZAÇÃO não aborta as outras: `drenarArquivosOrfaosDaAbordagem`
+  // as coleta em `.falhas`, e elas são promovidas aqui para a trilha da rodada
+  // (a rodada vira 500 — parcial, mas dita). Se `organizacoes()` em si falhar, a
+  // exceção sobe e `executarDreno` nomeia o dreno inteiro.
+  const arquivosOrfaos = await executarDreno(
+    falhas,
+    "prospecting_arquivos_orfaos",
+    arquivosOrfaosDaAbordagem ??
+      (async (): Promise<ResultadoDoDrenoDaAbordagem> => ({
+        organizacoes: 0,
+        removidos: 0,
+        bytes_removidos: 0,
+        caminhos: [],
+        falhas: [],
+      })),
+    { organizacoes: 0, removidos: 0, bytes_removidos: 0, caminhos: [], falhas: [] },
+  );
+  for (const falhaDaOrganizacao of arquivosOrfaos.falhas) {
+    falhas.push(`prospecting_arquivos_orfaos: ${falhaDaOrganizacao}`.slice(0, 300));
+  }
 
   return {
     jobs_apagados: jobs.apagadas,
     auditoria_apagada: linhas.apagadas,
     espelho_apagado: eventos.apagadas,
     nonces_apagados: nonces.apagadas,
+    chaves_de_idempotencia_apagadas: chavesDeIdempotencia.apagadas,
+    lotes_chaves_de_idempotencia: chavesDeIdempotencia.lotes,
+    chaves_de_idempotencia_tem_resto: chavesDeIdempotencia.temResto,
     conversa_do_caso_apagada: conversas.apagadas,
     passagens_apagadas: passagens.apagadas,
     avisos_de_caso_apagados: avisosDeCaso.apagadas,
+    avisos_de_agendamento_apagados: avisosDeAgendamento.apagadas,
     prospeccao_apagada: prospeccaoDrenada.apagadas,
     observacoes_do_jev_apagadas: observacoesDrenadas.apagadas,
     candidatos_do_golden_apagados: candidatosDrenados.apagadas,
@@ -651,6 +763,7 @@ export async function podarHistorico(
     lotes_conversa_do_caso: conversas.lotes,
     lotes_passagens: passagens.lotes,
     lotes_avisos_de_caso: avisosDeCaso.lotes,
+    lotes_avisos_de_agendamento: avisosDeAgendamento.lotes,
     lotes_prospeccao: prospeccaoDrenada.lotes,
     lotes_observacoes_do_jev: observacoesDrenadas.lotes,
     lotes_candidatos_do_golden: candidatosDrenados.lotes,
@@ -660,6 +773,7 @@ export async function podarHistorico(
     conversa_do_caso_tem_resto: conversas.temResto,
     passagens_tem_resto: passagens.temResto,
     avisos_de_caso_tem_resto: avisosDeCaso.temResto,
+    avisos_de_agendamento_tem_resto: avisosDeAgendamento.temResto,
     prospeccao_tem_resto: prospeccaoDrenada.temResto,
     observacoes_do_jev_tem_resto: observacoesDrenadas.temResto,
     rascunhos_apagados: rascunhosDrenados.apagadas,
@@ -674,6 +788,10 @@ export async function podarHistorico(
     lotes_telemetria_de_ia: telemetriaDrenada.lotes,
     telemetria_de_ia_tem_resto: telemetriaDrenada.temResto,
     retencao_telemetria_de_ia_dias: telemetriaDeIa.dias,
+    tracos_apagados: tracosDrenados.apagadas,
+    lotes_tracos: tracosDrenados.lotes,
+    tracos_tem_resto: tracosDrenados.temResto,
+    retencao_traco_dias: telemetriaDeIa.dias,
     ritmo_de_envio_apagado: ritmoDrenado.apagadas,
     lotes_ritmo_de_envio: ritmoDrenado.lotes,
     ritmo_de_envio_tem_resto: ritmoDrenado.temResto,
@@ -686,6 +804,12 @@ export async function podarHistorico(
     lotes_checkpoints: checkpointsDrenados.lotes,
     checkpoints_tem_resto: checkpointsDrenados.temResto,
     retencao_checkpoints_dias: checkpoints.dias,
+    // #5139 — os órfãos da abordagem removidos do Storage, com a trilha
+    // caminho+bytes. Contagem separada do resto: é a única etapa que apaga
+    // OBJETO, não linha de banco.
+    arquivos_orfaos_da_abordagem_removidos: arquivosOrfaos.removidos,
+    arquivos_orfaos_da_abordagem_bytes: arquivosOrfaos.bytes_removidos,
+    arquivos_orfaos_da_abordagem_trilha: arquivosOrfaos.caminhos,
     retencao_fila_dias: fila.dias,
     retencao_auditoria_dias: auditoria.dias,
     retencao_espelho_dias: espelho.dias,
@@ -734,6 +858,9 @@ export function houveEfeito(resultado: ResultadoDaRetencao): boolean {
     // nonces ao laço e ao retorno e esqueci desta linha. O comentário acima
     // descrevia exatamente o defeito que eu estava criando um parágrafo abaixo.
     resultado.nonces_apagados > 0 ||
+    // As chaves de idempotência (#1613), pela mesma razão: uma rodada que só
+    // podou chaves vencidas apagaria linhas sem deixar trilha.
+    resultado.chaves_de_idempotencia_apagadas > 0 ||
     // A quinta, pela MESMA razão das duas acima: uma rodada que só apagou
     // conversa de caso vencida apagaria linhas e não deixaria registro — e o
     // CLAUDE.md manda auditar QUANDO HÁ EFEITO, nunca parar de auditar.
@@ -746,6 +873,8 @@ export function houveEfeito(resultado: ResultadoDaRetencao): boolean {
     // apagaria linhas e não deixaria registro — e o CLAUDE.md
     // manda auditar QUANDO HÁ EFEITO, nunca parar de auditar.
     resultado.avisos_de_caso_apagados > 0 ||
+    // A do aviso de agendamento, pela mesma razão.
+    resultado.avisos_de_agendamento_apagados > 0 ||
     // A oitava, pela MESMA razão das sete anteriores: uma rodada que só podou
     // candidato de prospecção vencido apagaria linhas e não deixaria registro.
     // Esta é a poda de dado de PESSOA que nunca falou com a empresa (0408) —
@@ -775,8 +904,128 @@ export function houveEfeito(resultado: ResultadoDaRetencao): boolean {
     resultado.telemetria_de_ia_apagada > 0 ||
     resultado.ritmo_de_envio_apagado > 0 ||
     resultado.copias_enviadas_apagadas > 0 ||
-    resultado.checkpoints_apagados > 0
+    resultado.checkpoints_apagados > 0 ||
+    // A do traço do turno (9021), pela mesma razão das anteriores: uma rodada
+    // que só apagou traço de turno apagaria linhas e não deixaria registro.
+    // A linha é metadado (nome de ferramenta, ids, erro truncado) — não é texto
+    // de cliente —, mas é a trilha do que o agente FEZ: silêncio aqui seria
+    // encolhimento de auditoria, não de telemetria.
+    resultado.tracos_apagados > 0 ||
+    // #5139: uma rodada que só removeu arquivo órfão da abordagem apagou OBJETO
+    // do Storage — mutação que precisa de trilha como qualquer DELETE. Sem esta
+    // linha, a limpeza existiria e seria indistinguível de "nada a fazer".
+    resultado.arquivos_orfaos_da_abordagem_removidos > 0
   );
+}
+
+/**
+ * A fonte da limpeza de Storage da #5139, montada sobre o admin client.
+ *
+ * `organizacoes` e `caminhosReferenciados` são as duas leituras de banco; o
+ * resto é o Storage. O `list` pagina em lotes de 100 (o default do storage-js),
+ * como `apagarDadosOperacionaisDaOrg` faz: sem o laço, uma organização com mais
+ * de 100 arquivos de abordagem deixaria órfãos para trás. A paginação usa
+ * `offset` porque aqui LISTAMOS tudo antes de remover — a lista não muda debaixo
+ * do pé.
+ */
+const TAMANHO_DO_LOTE_DE_LISTAGEM = 100;
+/** Teto de páginas por organização (5 000 arquivos). O cron é diário e repete. */
+const MAX_PAGINAS_DE_LISTAGEM = 50;
+
+function fonteDaProspeccaoDoAdmin(
+  admin: ReturnType<typeof createAdminClient>,
+): FonteDaProspeccao {
+  return {
+    async organizacoes() {
+      // `max_rows` do PostgREST corta a resposta em 1.000 linhas SEM erro: uma
+      // instalação com mais organizações perderia as últimas do laço em
+      // silêncio. `lerPaginado` prova o fim pelo `count` da primeira página e
+      // `truncado` (laço esgotado) vira falha nomeada, não passada incompleta.
+      const pagina = await lerPaginado<{ id: string }>((inicio, fim, contar) =>
+        admin
+          .from("organizations")
+          .select("id", { count: contar ? "exact" : undefined })
+          .order("id")
+          .range(inicio, fim),
+      );
+      if (pagina.erro) throw new Error(`organizations: ${pagina.erro}`);
+      if (pagina.truncado) throw new Error("organizations: leitura truncada");
+      return pagina.linhas.map((linha) => linha.id);
+    },
+
+    async caminhosReferenciados(organizationId) {
+      // AQUI o corte do `max_rows` é perigoso: uma organização com mais de
+      // 1.000 campanhas (as arquivadas contam — arquivar não apaga o arquivo)
+      // teria as referências das últimas linhas invisíveis, e o arquivo delas
+      // seria removido como se fosse órfão. A leitura pagina por `id` e, se o
+      // teto de páginas for atingido sem provar o fim, a organização FALHA
+      // (nada é removido por ela) em vez de remover com prova incompleta.
+      const pagina = await lerPaginado<{ config: unknown }>(
+        (inicio, fim, contar) =>
+          admin
+            .from("prospecting_campaigns")
+            .select("config", { count: contar ? "exact" : undefined })
+            .eq("organization_id", organizationId)
+            .order("id")
+            .range(inicio, fim),
+        // Teto alto de propósito: 10 páginas = 10.000 campanhas por organização.
+        // Passou disso, a organização FALHA (nada é removido por ela) — falhar
+        // fechado é o único desfecho aceitável para "referências incompletas".
+        10,
+      );
+      if (pagina.erro) throw new Error(`prospecting_campaigns: ${pagina.erro}`);
+      if (pagina.truncado) {
+        throw new Error("prospecting_campaigns: leitura truncada — referências incompletas");
+      }
+      const caminhos: string[] = [];
+      for (const linha of pagina.linhas) {
+        const config = linha.config as
+          | { midia_da_abordagem?: { storage_path?: unknown } }
+          | null;
+        const caminho = config?.midia_da_abordagem?.storage_path;
+        if (typeof caminho === "string" && caminho.length > 0) caminhos.push(caminho);
+      }
+      return caminhos;
+    },
+
+    storageDaAbordagem(_organizationId) {
+      const bucket = admin.storage.from(BUCKET_DOS_ARQUIVOS_DA_ABORDAGEM);
+      const cliente: ClienteDeStorageDaAbordagem = {
+        async list(prefixo) {
+          const arquivos: ArquivoDaAbordagemNoBucket[] = [];
+          for (let pagina = 0; pagina < MAX_PAGINAS_DE_LISTAGEM; pagina += 1) {
+            const { data, error } = await bucket.list(prefixo, {
+              limit: TAMANHO_DO_LOTE_DE_LISTAGEM,
+              offset: pagina * TAMANHO_DO_LOTE_DE_LISTAGEM,
+            });
+            if (error) return { arquivos, erro: error.message };
+            const lote = data ?? [];
+            for (const f of lote) {
+              // Pasta vem com `id` nulo; o arquivo da abordagem é plano, então
+              // nome com `/` também não é arquivo desta pasta.
+              if (f.id === null || f.name.includes("/")) continue;
+              arquivos.push({
+                caminho: `${prefixo}/${f.name}`,
+                bytes: typeof f.metadata?.size === "number" ? f.metadata.size : null,
+                criadoEm: f.created_at ? new Date(f.created_at) : null,
+                atualizadoEm: f.updated_at ? new Date(f.updated_at) : null,
+              });
+            }
+            if (lote.length < TAMANHO_DO_LOTE_DE_LISTAGEM) break;
+          }
+          return { arquivos, erro: null };
+        },
+        async remove(caminhos) {
+          const { error } = await bucket.remove([...caminhos]);
+          if (error) return { removidos: [], erro: error.message };
+          // O `remove` do Storage é uma chamada só; sem erro, os caminhos
+          // pedidos (que acabaram de ser listados) saíram.
+          return { removidos: [...caminhos], erro: null };
+        },
+      };
+      return cliente;
+    },
+  };
 }
 
 async function handle(req: NextRequest): Promise<Response> {
@@ -844,7 +1093,7 @@ async function handle(req: NextRequest): Promise<Response> {
       PACING_LEDGER_RETENTION_DAYS: env.PACING_LEDGER_RETENTION_DAYS,
       OUTBOUND_COPIES_RETENTION_DAYS: env.OUTBOUND_COPIES_RETENTION_DAYS,
       LEAD_CHECKPOINT_RETENTION_DAYS: env.LEAD_CHECKPOINT_RETENTION_DAYS,
-    });
+    }, () => drenarArquivosOrfaosDaAbordagem(fonteDaProspeccaoDoAdmin(admin)));
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     logger.error("[data-retention] poda falhou", { error: detail, requestId });
@@ -862,6 +1111,17 @@ async function handle(req: NextRequest): Promise<Response> {
     });
     return fail("internal_error", "Failed to prune history.", 500, { requestId });
   }
+
+  // ── A poda do OAuth do MCP (migration 9390) ──────────────────────────
+  //
+  // Cliente registrado e nunca autorizado em 24 h, código vencido, concessão
+  // morta e cliente parado: a regra mora em `fn_mcp_oauth_podar`, aqui é só o
+  // relógio — e é aqui, e não no `/register`, para a poda não rodar dentro de
+  // uma requisição pública. Falha entra em `falhas`, como as podas irmãs, e
+  // a contagem vai na MESMA linha `retention.sweep_run` da rodada.
+  const podaOAuth = await admin.rpc("fn_mcp_oauth_podar" as never);
+  const oauthMcpPodados = !podaOAuth.error && typeof podaOAuth.data === "number" ? podaOAuth.data : 0;
+  if (podaOAuth.error) resultado.falhas.push(`fn_mcp_oauth_podar: ${podaOAuth.error.message}`.slice(0, 300));
 
   // ── A cascata de anonimização que ficou pela metade ──────────────────
   //
@@ -909,12 +1169,12 @@ async function handle(req: NextRequest): Promise<Response> {
   // a fazer. E o metadata leva as contagens do que JÁ foi apagado — antes, o
   // catch registrava só `{falhou, erro}` e o trabalho que aconteceu sumia.
   const houveFalhaParcial = resultado.falhas.length > 0;
-  if (houveEfeito(resultado) || houveFalhaParcial) {
+  if (houveEfeito(resultado) || oauthMcpPodados > 0 || houveFalhaParcial) {
     void audit({
       action: "retention.sweep_run",
       organizationId: null,
       bypassedRls: true,
-      metadata: { ...(houveFalhaParcial ? { falhou: true } : {}), ...resultado },
+      metadata: { ...(houveFalhaParcial ? { falhou: true } : {}), ...resultado, oauth_mcp_podados: oauthMcpPodados },
       requestId,
     });
   }
@@ -957,6 +1217,7 @@ async function handle(req: NextRequest): Promise<Response> {
   const corpo = {
     ...resultado,
     ...cliques,
+    oauth_mcp_podados: oauthMcpPodados,
     anonimizacoes_examinadas: varredura.examinados,
     anonimizacoes_completadas: varredura.completados.length,
     anonimizacoes_tem_resto: varredura.temResto,
