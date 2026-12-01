@@ -23,7 +23,9 @@ function wahaVersionAtLeast(version: string | undefined, minimum: string): boole
   const want = parse(minimum);
   if (!have || !want) return false;
   for (let i = 0; i < 3; i++) {
-    if (have[i] !== want[i]) return have[i] > want[i];
+    const h = have[i] ?? 0;
+    const w = want[i] ?? 0;
+    if (h !== w) return h > w;
   }
   return true;
 }
