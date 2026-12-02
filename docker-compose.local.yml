@@ -90,10 +90,14 @@ services:
         condition: service_healthy
 
   waha:
-    image: devlikeapro/waha:latest-2026.10.1
+    image: ghcr.io/berseba/waha-noweb:2026.10.1-p1
     # `platform` FIXADO por medição, não por hábito (#3032).
     #
-    # O índice da tag acima publica UM arquivo só: `linux/amd64`. Medido em
+    # (Histórico: até a 2026.10.1 a tag oficial era single-arch. A imagem
+    # corrigida de agora, `waha-noweb`, é multi-arch (amd64 + arm64), mas a
+    # linha `platform` continua valendo e é guardada pelo teste citado abaixo.)
+    #
+    # O índice da tag oficial publicava UM arquivo só: `linux/amd64`. Medido em
     # 2026-10-23 com `docker manifest inspect` sobre essa tag:
     #
     #   [{"architecture":"amd64","os":"linux"},

@@ -42,6 +42,8 @@ REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
 # O namespace das imagens publicado, lido da FONTE (_common.sh) em vez de
 # repetido aqui: o que este arquivo mede independe de quem publica as imagens.
 NS="$(sed -n 's/^IMG_NS="\(.*\)"$/\1/p' "$REPO_ROOT/hostgator-setup-kit/_common.sh" | head -1)"
+# A WAHA padrão é a imagem corrigida (multi-arch), no mesmo namespace do app.
+NOVA="${NS}/waha-noweb:2026.10.1-p1"
 [ -n "$NS" ] || { echo "não consegui ler IMG_NS de _common.sh"; exit 1; }
 export NS
 
@@ -291,7 +293,7 @@ echo '── 3b. ARM64 acompanha as próximas versões pelas imagens multiarch p
 # próprias do CRM pela mesma tag, preserva a imagem ARM do WAHA gravada no
 # .env, e usa pull do registry sem tentar compilar na VPS.
 R3B="$WORK/caso3b"; mkdir -p "$R3B"
-montar_instalacao "$R3B" 0 devlikeapro/waha:noweb-arm-2026.10.1
+montar_instalacao "$R3B" 0 "$NOVA"
 OUT3B="$WORK/saida3b.txt"
 rodar_update "$R3B" aarch64 0 "$OUT3B"; RC3B="$RC"
 ENV3B="$R3B/deskcommcrm/.env"
@@ -308,8 +310,8 @@ check "o scheduler recebe a mesma versão do app" \
   grep -q "^SCHEDULER_IMAGE=${NS}/deskcomm-scheduler:0.9.0$" "$ENV3B"
 check "a voz recebe a mesma versão do app" \
   grep -q "^VOICE_AGENT_IMAGE=${NS}/deskcomm-voice-agent:0.9.0$" "$ENV3B"
-check "a atualização preserva o WAHA ARM64 escolhido na instalação" \
-  grep -q '^WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.10.1$' "$ENV3B"
+check "a atualização preserva a imagem corrigida já gravada" \
+  grep -qxF "WAHA_IMAGE=$NOVA" "$ENV3B"
 
 # ─────────────────────────────────────────────────────────────────────────────
 echo
@@ -322,12 +324,12 @@ OUT3C="$WORK/saida3c.txt"
 rodar_update "$R3C" aarch64 0 "$OUT3C"; RC3C="$RC"
 ENV3C="$R3C/deskcommcrm/.env"
 check "em ARM64 com WAHA amd64 o update.sh sai com 0 (rc=$RC3C)" test "$RC3C" -eq 0
-check "o .env passa a ter o WAHA NOWEB ARM64" \
-  grep -q '^WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.10.1$' "$ENV3C"
+check "o .env passa a ter a imagem corrigida multi-arch" \
+  grep -qxF "WAHA_IMAGE=$NOVA" "$ENV3C"
 check "e só uma linha de WAHA_IMAGE" test "$(grep -c '^WAHA_IMAGE=' "$ENV3C")" -eq 1
-check "o pull já sai com o WAHA ARM64 no ambiente (o ambiente vence o .env)" \
-  grep -q '^ambiente WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.10.1$' "$DOCKER_LOG"
-check "a troca é anunciada numa linha" grep -q 'WAHA trocado para a variante oficial ARM64' "$OUT3C"
+check "o pull já sai com a imagem corrigida no ambiente (o ambiente vence o .env)" \
+  grep -qxF "ambiente WAHA_IMAGE=$NOVA" "$DOCKER_LOG"
+check "a troca é anunciada numa linha" grep -qF "WAHA atualizado de devlikeapro/waha:latest-2026.7.2 para $NOVA" "$OUT3C"
 
 R3D="$WORK/caso3d"; mkdir -p "$R3D"
 montar_instalacao "$R3D" 0 devlikeapro/waha-plus:2026.7.2
@@ -341,27 +343,47 @@ check "em ARM64 um WAHA escolhido pelo operador fica intacto (rc=$RC3D)" \
 # entre aspas). `gravar_imagens` o leva para o padrão atual da arquitetura, e só
 # esse pin: escolha do operador fica como está.
 check "em x86_64 o pin anterior do kit (latest-2026.7.2) passa para o atual" \
-  grep -q '^WAHA_IMAGE=devlikeapro/waha:latest-2026.10.1$' "$R3/deskcommcrm/.env"
+  grep -qxF "WAHA_IMAGE=$NOVA" "$R3/deskcommcrm/.env"
 check "em x86_64 o .env fica com uma linha só de WAHA_IMAGE" \
   test "$(grep -c '^WAHA_IMAGE=' "$R3/deskcommcrm/.env")" -eq 1
 check "em x86_64 o pull já sai com o WAHA novo no ambiente (o ambiente vence o .env)" \
-  grep -q '^ambiente WAHA_IMAGE=devlikeapro/waha:latest-2026.10.1$' "$WORK/docker-x86.log"
+  grep -qxF "ambiente WAHA_IMAGE=$NOVA" "$WORK/docker-x86.log"
 check "a troca é anunciada numa linha, dizendo que as sessões continuam" \
-  grep -q 'WAHA atualizado de devlikeapro/waha:latest-2026.7.2 para devlikeapro/waha:latest-2026.10.1; as sessões pareadas continuam no volume' "$OUT3"
+  grep -qF "WAHA atualizado de devlikeapro/waha:latest-2026.7.2 para $NOVA; as sessões pareadas continuam no volume" "$OUT3"
 
 R3E="$WORK/caso3e"; mkdir -p "$R3E"
 montar_instalacao "$R3E" 0 '"devlikeapro/waha:latest-2026.7.2"'
 rodar_update "$R3E" x86_64 0 "$WORK/saida3e.txt"
 check "o pin entre aspas (como está na produção) também migra, sem aspas" \
-  grep -q '^WAHA_IMAGE=devlikeapro/waha:latest-2026.10.1$' "$R3E/deskcommcrm/.env"
+  grep -qxF "WAHA_IMAGE=$NOVA" "$R3E/deskcommcrm/.env"
 
 R3F="$WORK/caso3f"; mkdir -p "$R3F"
 montar_instalacao "$R3F" 0 devlikeapro/waha:noweb-arm-2026.7.2
 rodar_update "$R3F" aarch64 0 "$WORK/saida3f.txt"
-check "em ARM64 o pin anterior do kit (noweb-arm-2026.7.2) passa para o atual" \
-  grep -q '^WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.10.1$' "$R3F/deskcommcrm/.env"
+check "em ARM64 o pin anterior do kit (noweb-arm-2026.7.2) passa para a imagem corrigida" \
+  grep -qxF "WAHA_IMAGE=$NOVA" "$R3F/deskcommcrm/.env"
 
-for escolha in devlikeapro/waha-plus:2026.7.2 registry.exemplo/waha:latest-2026.7.2 devlikeapro/waha:latest-2026.8.2; do
+# Os pins que a v2.26.0 gravou (10.1, x86 e ARM64, com e sem aspas) migram também.
+R3G="$WORK/caso3g"; mkdir -p "$R3G"
+montar_instalacao "$R3G" 0 '"devlikeapro/waha:latest-2026.10.1"'
+rodar_update "$R3G" x86_64 0 "$WORK/saida3g.txt"
+check "em x86_64 o pin da v2.26.0 (latest-2026.10.1, entre aspas) migra para a imagem corrigida" \
+  grep -qxF "WAHA_IMAGE=$NOVA" "$R3G/deskcommcrm/.env"
+
+R3H="$WORK/caso3h"; mkdir -p "$R3H"
+montar_instalacao "$R3H" 0 devlikeapro/waha:noweb-arm-2026.10.1
+rodar_update "$R3H" aarch64 0 "$WORK/saida3h.txt"
+check "em ARM64 o pin da v2.26.0 (noweb-arm-2026.10.1) migra para a imagem corrigida" \
+  grep -qxF "WAHA_IMAGE=$NOVA" "$R3H/deskcommcrm/.env"
+
+R3I="$WORK/caso3i"; mkdir -p "$R3I"
+DIGEST_10_1='devlikeapro/waha:latest-2026.10.1@sha256:0000000000000000000000000000000000000000000000000000000000000000'
+montar_instalacao "$R3I" 0 "$DIGEST_10_1"
+rodar_update "$R3I" aarch64 0 "$WORK/saida3i.txt"
+check "o digest da 2026.10.1 oficial (volta atrás por digest) fica intacto" \
+  grep -qxF "WAHA_IMAGE=$DIGEST_10_1" "$R3I/deskcommcrm/.env"
+
+for escolha in devlikeapro/waha-plus:2026.7.2 devlikeapro/waha-plus:noweb-2026.10.1 registry.exemplo/waha:latest-2026.7.2 devlikeapro/waha:latest-2026.8.2; do
   RX="$WORK/caso3x-${escolha//[^a-z0-9]/_}"; mkdir -p "$RX"
   montar_instalacao "$RX" 0 "$escolha"
   rodar_update "$RX" x86_64 0 "$WORK/saida3x.txt"

@@ -256,14 +256,14 @@ services:
     # Core grátis por padrão; troque para devlikeapro/waha-plus via WAHA_IMAGE se
     # precisar de multi-número/retry/S3 (licença paga).
     #
-    # Tag PINADA: `devlikeapro/waha` sem tag é `:latest`, e o `dc pull` do
-    # update.sh entregaria ao cliente qualquer versão que o upstream tivesse
-    # publicado. O instalador grava `latest-2026.10.1` em x86 e
-    # `noweb-arm-2026.10.1` em ARM64; as duas tags fixam a versão NOWEB.
+    # Imagem PINADA e nossa: `waha-noweb` é a WAHA oficial da mesma versão com
+    # dois patches da Baileys (issue #183, docker/waha/README.md), multi-arch
+    # (amd64 + arm64) — por isso é a mesma referência nas duas arquiteturas.
+    # `devlikeapro/waha` sem tag seria `:latest` e entregaria qualquer versão.
     # Bumpar faz parte do release, e o `.env` de quem já instalou é levado junto
     # pelo `gravar_imagens` (hostgator-setup-kit/_common.sh): só o pin antigo que
     # o próprio kit gravou, nunca uma imagem que o operador escolheu.
-    image: ${WAHA_IMAGE:-devlikeapro/waha:latest-2026.10.1}
+    image: ${WAHA_IMAGE:-ghcr.io/berseba/waha-noweb:2026.10.1-p1}
     restart: unless-stopped
     environment:
       # Prefixo sha512: faz o WAHA HASHEAR o X-Api-Key recebido e comparar com este
