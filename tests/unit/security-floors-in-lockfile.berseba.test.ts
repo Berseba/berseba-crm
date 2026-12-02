@@ -10,6 +10,7 @@ const FLOORS: Record<string, string> = {
   hono: "4.13.16",
   "@hono/node-server": "2.1.6",
   terser: "5.51.3",
+  "cross-spawn": "7.1.0",
   "@vitest/mocker": "4.1.12",
 };
 
