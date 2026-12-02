@@ -18,6 +18,23 @@ describe("publish-waha: patched WAHA image", () => {
     expect(dockerfile).toContain("patch-baileys.mjs");
   });
 
+  it("keeps the Dockerfile default base on the workflow's amd64 base", () => {
+    const yml = readFileSync(WORKFLOW, "utf8");
+    const dockerfile = readFileSync("docker/waha/Dockerfile", "utf8");
+    const base = yml.match(/^ {2}BASE_AMD64: (\S+)$/m)?.[1];
+    expect(base).toBeDefined();
+    expect(dockerfile).toMatch(new RegExp(`^ARG BASE=${base!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m"));
+  });
+
+  it("never rebuilds a tag that is already published", () => {
+    const yml = readFileSync(WORKFLOW, "utf8");
+    // the check runs first in build; the two steps that push are gated on it (never the job)
+    expect(yml).toMatch(/^ {6}- name: Is WAHA_TAG already published\?\n {8}id: check$/m);
+    expect(yml.match(/if: steps\.check\.outputs\.published != 'true'/g)).toHaveLength(1);
+    expect(yml.match(/if: needs\.build\.outputs\.published != 'true'/g)).toHaveLength(1);
+    expect(yml).toContain('"!docker/waha/**/*.md"');
+  });
+
   it("keeps the tag and both bases in one place and builds both platforms", () => {
     const yml = readFileSync(WORKFLOW, "utf8");
     expect(yml).toMatch(/^ {2}WAHA_TAG: 2026\.10\.1-p1$/m);
