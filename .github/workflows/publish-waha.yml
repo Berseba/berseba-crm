@@ -5,12 +5,16 @@ name: Publish patched WAHA image (GHCR)
 # platform is built from its own base and the two are joined into one manifest list.
 #
 # Bump: edit ONLY the three variables in `env` below.
+# A published tag is never rebuilt: production pulls it by tag, so an edit under
+# docker/waha that keeps WAHA_TAG only re-checks the published image. To ship a new
+# build, raise the -pN suffix (docker/waha/README.md).
 
 on:
   push:
     branches: ["main"]
     paths:
       - "docker/waha/**"
+      - "!docker/waha/**/*.md"
       - ".github/workflows/publish-waha.yml"
   workflow_dispatch: {}
 
@@ -26,7 +30,36 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Anonymous, like verify-public: answers whether WAHA_TAG already exists in the registry.
+  already-published:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      published: ${{ steps.check.outputs.published }}
+    steps:
+      - name: Is WAHA_TAG already in the registry?
+        id: check
+        run: |
+          set -euo pipefail
+          repo="${GITHUB_REPOSITORY_OWNER,,}/${IMAGE_NAME}"
+          token=$(curl -s "https://ghcr.io/token?scope=repository:${repo}:pull&service=ghcr.io" \
+            | sed -n 's/.*"token":"\([^"]*\)".*/\1/p' || true)
+          code=$(curl -s -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer ${token}" \
+            -H 'Accept: application/vnd.oci.image.index.v1+json' \
+            -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json' \
+            "https://ghcr.io/v2/${repo}/manifests/${WAHA_TAG}" || true)
+          if [ "$code" = "200" ]; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::${REGISTRY}/${repo}:${WAHA_TAG} is already published and is not rebuilt. Raise the -pN suffix of WAHA_TAG to ship a new build."
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: [already-published]
+    if: needs.already-published.outputs.published != 'true'
     strategy:
       fail-fast: true
       matrix:
@@ -74,6 +107,7 @@ jobs:
 
   manifest:
     needs: [build]
+    if: needs.build.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -101,7 +135,8 @@ jobs:
   # Anonymous pull, like release.yml: what matters is that the VPS, which has no
   # credential of ours, can pull the image. GITHUB_TOKEN is deliberately not used.
   verify-public:
-    needs: [manifest]
+    needs: [already-published, manifest]
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

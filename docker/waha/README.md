@@ -19,7 +19,9 @@ edit on the next bump.
 
 The image is one tag for both architectures: `ghcr.io/<owner>/waha-noweb:<WAHA_TAG>`
 (today `2026.10.1-p1`: WAHA 2026.10.1 NOWEB plus the two patches; `-pN` counts our rebuilds of the same
-WAHA version). The workflow builds amd64 and arm64 separately and merges them into that tag.
+WAHA version). The workflow builds amd64 and arm64 separately and merges them into that tag. A tag that
+is already in the registry is never rebuilt (production pulls by tag): a change to the patch or the
+Dockerfile ships only with a new `-pN`, and editing this README does not run the workflow.
 
 1. `.github/workflows/publish-waha.yml`, `env` block: set `WAHA_TAG` and the two bases
    (`BASE_AMD64` `devlikeapro/waha:latest-<version>`, `BASE_ARM64` `devlikeapro/waha:noweb-arm-<version>`).
