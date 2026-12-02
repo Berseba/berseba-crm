@@ -230,6 +230,29 @@ describe("o default do compose diz o mesmo que o kit", () => {
   });
 });
 
+describe("o WAHA corrigido usa o namespace de IMG_NS", () => {
+  const nova = () => `${imgNs()}/waha-noweb:2026.10.1-p1`;
+
+  it("o default do compose de produção e o do local dizem o mesmo que o kit", () => {
+    const prod = COMPOSE.match(/^\s*image: \$\{WAHA_IMAGE:-([^}]+)\}/m);
+    expect(prod, "não achei `image: ${WAHA_IMAGE:-…}` em docker-compose.prod.yml").not.toBeNull();
+    expect(prod![1]).toBe(nova());
+    const local = fs.readFileSync(path.join(RAIZ, "docker-compose.local.yml"), "utf8");
+    expect(local.split("\n").map((l) => l.trim())).toContain(`image: ${nova()}`);
+  });
+
+  it("o kit monta a imagem a partir de IMG_NS, nas duas arquiteturas", () => {
+    for (const arch of ["x86_64", "aarch64"]) {
+      const saida = execFileSync(
+        "bash",
+        ["-c", `source hostgator-setup-kit/_common.sh; imagem_waha_padrao_para_arquitetura ${arch}`],
+        { cwd: RAIZ, encoding: "utf8" },
+      );
+      expect(saida).toBe(nova());
+    }
+  });
+});
+
 describe("o kit aponta para o que o CI realmente publica", () => {
   it("os defaults de código e os labels de origem apontam para este repositório", () => {
     // A URL DERIVA do namespace, e não é economia de digitação: é o que prende a
@@ -340,6 +363,9 @@ describe("catraca: ninguém mais repete o namespace", () => {
   const PERMITIDO = new Set([
     "hostgator-setup-kit/_common.sh",
     "docker-compose.prod.yml",
+    // YAML não deriva de shell: o default da imagem do WAHA corrigido (`waha-noweb`)
+    // é o mesmo do prod e é conferido no caso "o WAHA corrigido…" acima.
+    "docker-compose.local.yml",
     ".env.hostgator.example",
     // FIXTURE de comentário REAL de PR, capturada para os instrumentos de triagem.
     // O literal aparece dentro do texto que um humano escreveu num PR

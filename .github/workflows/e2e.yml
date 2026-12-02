@@ -1782,7 +1782,9 @@ jobs:
           # isso em 01/09/2026 (o digest do `latest` virou 2026.8.2 enquanto o
           # pin segue em 2026.7.2). Medido no run 35095923107: com `:latest` o
           # contêiner NÃO sobe.
-          WAHA_IMAGE: devlikeapro/waha:latest-2026.10.1
+          # Agora a imagem corrigida (`waha-noweb`, publish-waha.yml), com o dono
+          # derivado em runtime no passo abaixo (sem literal de registry aqui).
+          WAHA_TAG: 2026.10.1-p1
           REDIS_IMAGE: redis:7-alpine
           # O MESMO digest do compose: `:latest` é tag móvel. Medido em
           # 2026-09-16 com `docker buildx imagetools inspect`: o `:latest` de
@@ -1846,6 +1848,7 @@ jobs:
             -e SRH_MODE=env -e SRH_TOKEN=e2e-token-nao-e-segredo \
             -e SRH_CONNECTION_STRING=redis://redis:6379 "$SRH_IMAGE"
 
+          WAHA_IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/waha-noweb:${WAHA_TAG}"
           docker run -d --name waha -p 3000:3000 \
             -e WHATSAPP_HOOK_URL -e WAHA_NO_API_KEY -e WHATSAPP_DEFAULT_ENGINE "$WAHA_IMAGE"
 
