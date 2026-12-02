@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/** The cron tells the adapter whether the session keeps the store (issue #197). */
+/** The cron tells the adapter whether the session keeps the store (issue #199). */
 
 let metadata: unknown;
+const selects: string[] = [];
+const updates: Record<string, unknown>[] = [];
 const recebido: Record<string, unknown>[] = [];
 
 function chain(tabela: string, op: string): Record<string, unknown> {
@@ -57,8 +59,14 @@ function chain(tabela: string, op: string): Record<string, unknown> {
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (tabela: string) => ({
-      select: () => chain(tabela, "select"),
-      update: () => chain(tabela, "update"),
+      select: (cols?: string) => {
+        if (tabela === "conversations") selects.push(String(cols ?? ""));
+        return chain(tabela, "select");
+      },
+      update: (patch: Record<string, unknown>) => {
+        if (tabela === "contacts") updates.push(patch);
+        return chain(tabela, "update");
+      },
     }),
   }),
 }));
@@ -82,19 +90,23 @@ const chamar = () =>
 
 beforeEach(() => {
   recebido.length = 0;
+  selects.length = 0;
+  updates.length = 0;
 });
 
-describe("contact-names e o acervo da sessão", () => {
+describe("contact-names and the session store", () => {
   it.each([
-    ["chave ausente", {}],
-    ["metadata nulo", null],
+    ["key absent", {}],
+    ["null metadata", null],
     ["guardar_historico false", { guardar_historico: false }],
-    ["guardar_historico como texto", { guardar_historico: "true" }],
+    ["guardar_historico as text", { guardar_historico: "true" }],
   ])("%s: acervoLigado false", async (_n, m) => {
     metadata = m;
     await chamar();
     expect(recebido).toHaveLength(1);
     expect(recebido[0]!.acervoLigado).toBe(false);
+    expect(selects.some((s) => s.includes("metadata"))).toBe(true);
+    expect(updates.some((u) => "name_lookup_at" in u)).toBe(true);
   });
 
   it("guardar_historico true: acervoLigado true", async () => {

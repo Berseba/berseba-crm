@@ -197,7 +197,7 @@ export const wahaAdapter: ChannelAdapter = {
     lid: string | null;
     acervoLigado?: boolean;
   }): Promise<{ agenda: string | null; perfil: string | null } | null> {
-    // Berseba: NOWEB só serve /api/contacts com o store ligado; sem ele é um 400 por chamada.
+    // Berseba: NOWEB only serves /api/contacts with the store on; without it every call is a 400.
     if (input.acervoLigado === false) return null;
     const client = getWahaClient();
     if (!client) return null;

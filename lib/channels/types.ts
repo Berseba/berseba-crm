@@ -473,7 +473,7 @@ export interface ChannelAdapter {
       sessionRef: string;
       phone: string | null;
       lid: string | null;
-      /** `false` = a conexão não guarda o acervo e o canal não tem agenda a consultar: nem pergunta. Ausente = pergunta. */
+      /** `false` = the connection keeps no store, so the channel has no address book to query: do not ask. Absent = ask. */
       acervoLigado?: boolean;
     },
   ): Promise<{ agenda: string | null; perfil: string | null } | null>;

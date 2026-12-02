@@ -176,7 +176,7 @@ async function handle(req: NextRequest): Promise<Response> {
         sessionRef,
         phone: c.phone_number,
         lid: lidDe(c),
-        // Berseba: sem o acervo o canal recusa a pergunta (400 no log dele a cada contato).
+        // Berseba: without the store the channel refuses the question (a 400 in its own log per contact).
         acervoLigado: lerGuardarHistorico(sessaoDaConversa?.metadata),
       });
     } catch (err) {
