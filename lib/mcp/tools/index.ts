@@ -30,6 +30,8 @@ import {
   miraeReschedule,
   miraeServices,
 } from "./mirae";
+// Berseba: Jo OS evaluation slots (Instituto Jordão)
+import { joosEvaluationSlots } from "./joos";
 // Berseba: Atos agenda tools (RBCOR)
 import {
   atosBookClass,
@@ -175,6 +177,8 @@ export const allTools: ReadonlyArray<McpToolDefinition> = [
   miraeBook,
   miraeReschedule,
   miraeCancel,
+  // Berseba: Jo OS evaluation slots (read only)
+  joosEvaluationSlots,
   // Berseba: Atos agenda (read, then write)
   atosFreeSlots,
   atosMyClasses,

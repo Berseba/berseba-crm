@@ -17,6 +17,7 @@ import type { ModuloOpcional } from "@/lib/instalacao/modulos";
 import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { TOOLS_AVEC } from "./avec"; // Berseba
 import { TOOLS_MIRAE } from "./mirae"; // Berseba
+import { TOOLS_JOOS } from "./joos"; // Berseba
 import { TOOLS_ATOS } from "./atos"; // Berseba
 import { TOOLS_LEAD_EVENTS } from "./lead-events"; // Berseba
 import { TOOLS_AGENDAMENTO } from "./agendamento";
@@ -43,6 +44,7 @@ export { declararTools } from "./tipos";
 export const TOOL_CATALOG: ReadonlyArray<McpToolCatalogEntry> = [
   ...TOOLS_AVEC, // Berseba
   ...TOOLS_MIRAE, // Berseba
+  ...TOOLS_JOOS, // Berseba
   ...TOOLS_ATOS, // Berseba
   ...TOOLS_LEAD_EVENTS, // Berseba
   ...TOOLS_AGENDAMENTO,

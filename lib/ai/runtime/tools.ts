@@ -35,6 +35,7 @@ import { recusaDaEscritaNaoLiberada } from "@/lib/mcp/servidor-externo/escrita-l
 import { catalogEntry, deCapacidadeDesligada, deModuloDesligado } from "@/lib/mcp/tools/catalog";
 import { isAvecToolHiddenFor } from "@/lib/integrations/avec/config"; // Berseba
 import { isMiraeToolHiddenFor } from "@/lib/integrations/mirae/config"; // Berseba
+import { isJoOsToolHiddenFor } from "@/lib/integrations/joos/config"; // Berseba
 import { isAtosToolHiddenFor } from "@/lib/integrations/atos/config"; // Berseba
 import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import type { ModuloOpcional } from "@/lib/instalacao/modulos";
@@ -844,6 +845,7 @@ export function pickToolsFromMcp(input: PickToolsInput): Record<string, Tool> {
     if (deCapacidadeDesligada(def.name, input.capacidadesLigadas ?? [])) continue;
     if (isAvecToolHiddenFor(def.name, input.ctx.organizationId)) continue; // Berseba
     if (isMiraeToolHiddenFor(def.name, input.ctx.organizationId)) continue; // Berseba
+    if (isJoOsToolHiddenFor(def.name, input.ctx.organizationId)) continue; // Berseba
     if (isAtosToolHiddenFor(def.name, input.ctx.organizationId)) continue; // Berseba
 
     // A chave da VERSÃO DO AGENTE manda nos dois sentidos: antes ela só

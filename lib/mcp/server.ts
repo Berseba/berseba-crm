@@ -23,6 +23,7 @@ import { tamanhoDoResultado } from "./resultado-bytes";
 import { allTools } from "./tools";
 import { isAvecToolHiddenFor } from "@/lib/integrations/avec/config"; // Berseba
 import { isMiraeToolHiddenFor } from "@/lib/integrations/mirae/config"; // Berseba
+import { isJoOsToolHiddenFor } from "@/lib/integrations/joos/config"; // Berseba
 import { isAtosToolHiddenFor } from "@/lib/integrations/atos/config"; // Berseba
 import { catalogEntry, deCapacidadeDesligada, deModuloDesligado } from "./tools/catalog";
 import { higienizarUuidsDeAterro } from "./uuid-de-aterro";
@@ -86,6 +87,7 @@ export function createMcpServer(
     if (deCapacidadeDesligada(tool.name, capacidadesLigadas)) continue;
     if (isAvecToolHiddenFor(tool.name, auth.organizationId)) continue; // Berseba
     if (isMiraeToolHiddenFor(tool.name, auth.organizationId)) continue; // Berseba
+    if (isJoOsToolHiddenFor(tool.name, auth.organizationId)) continue; // Berseba
     if (isAtosToolHiddenFor(tool.name, auth.organizationId)) continue; // Berseba
     server.registerTool(
       tool.name,

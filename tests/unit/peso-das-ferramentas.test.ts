@@ -72,6 +72,10 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   mirae_book: { tokens: 245, motivo: BERSEBA },
   mirae_reschedule: { tokens: 250, motivo: BERSEBA },
   mirae_cancel: { tokens: 208, motivo: BERSEBA },
+  joos_evaluation_slots: {
+    tokens: 290,
+    motivo: "linha de base Berseba da leitura de horários de avaliação do Jo OS (2026-12-01)",
+  },
   atos_free_slots: { tokens: 404, motivo: BERSEBA_ATOS },
   atos_my_classes: { tokens: 252, motivo: BERSEBA_ATOS },
   atos_cancel_class: { tokens: 252, motivo: BERSEBA_ATOS },
@@ -336,7 +340,8 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // Berseba: + 6729 of ours on top of upstream (avec, Mirae, Atos agenda tools,
 // Berseba/berseba#270 and the avec whole-visit tools): 52648 - 45919 at the v1.123.0 sync.
 // 55259 = 48530 + 6729 at the v1.129.0 sync.
-const TETO_TOTAL = 55259;
+// 55549 = 55259 + 290 of the Jo OS evaluation slots tool (joos_evaluation_slots).
+const TETO_TOTAL = 55549;
 
 const VARIANTE = "schedule_followup (com negócio)";
 
