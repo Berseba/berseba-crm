@@ -30,15 +30,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Anonymous, like verify-public: answers whether WAHA_TAG already exists in the registry.
-  already-published:
-    runs-on: ubuntu-latest
+  # Steps are gated, never the job: a job-level `if` turns a skipped job into a green check
+  # (tests/unit/gatilho-dos-jobs-de-entrega.test.ts).
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+            base_var: BASE_AMD64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            base_var: BASE_ARM64
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
+      packages: write
     outputs:
       published: ${{ steps.check.outputs.published }}
     steps:
-      - name: Is WAHA_TAG already in the registry?
+      # Anonymous, like verify-public: is WAHA_TAG already in the registry? Then nothing is pushed.
+      - name: Is WAHA_TAG already published?
         id: check
         run: |
           set -euo pipefail
@@ -57,24 +70,6 @@ jobs:
             echo "published=false" >> "$GITHUB_OUTPUT"
           fi
 
-  build:
-    needs: [already-published]
-    if: needs.already-published.outputs.published != 'true'
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-latest
-            base_var: BASE_AMD64
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-            base_var: BASE_ARM64
-    runs-on: ${{ matrix.runner }}
-    permissions:
-      contents: read
-      packages: write
-    steps:
       - uses: actions/checkout@v7
 
       - name: Log in to GHCR
@@ -95,6 +90,7 @@ jobs:
 
       # Per-platform tag; the merge job points the public tag at both.
       - name: Build and push (${{ matrix.arch }})
+        if: steps.check.outputs.published != 'true'
         uses: docker/build-push-action@v7
         with:
           context: docker/waha
@@ -107,7 +103,6 @@ jobs:
 
   manifest:
     needs: [build]
-    if: needs.build.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -124,6 +119,7 @@ jobs:
         uses: docker/setup-buildx-action@v4
 
       - name: Join the platforms into one manifest list
+        if: needs.build.outputs.published != 'true'
         run: |
           set -euo pipefail
           IMAGE="${REGISTRY}/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE_NAME}"
@@ -135,8 +131,7 @@ jobs:
   # Anonymous pull, like release.yml: what matters is that the VPS, which has no
   # credential of ours, can pull the image. GITHUB_TOKEN is deliberately not used.
   verify-public:
-    needs: [already-published, manifest]
-    if: ${{ !failure() && !cancelled() }}
+    needs: [manifest]
     runs-on: ubuntu-latest
     permissions:
       contents: read

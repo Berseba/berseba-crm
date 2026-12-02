@@ -28,9 +28,10 @@ describe("publish-waha: patched WAHA image", () => {
 
   it("never rebuilds a tag that is already published", () => {
     const yml = readFileSync(WORKFLOW, "utf8");
-    expect(yml).toMatch(/^ {2}already-published:$/m);
-    expect(yml).toContain("needs.already-published.outputs.published != 'true'");
-    expect(yml).toMatch(/verify-public:\n {4}needs: \[already-published, manifest\]\n {4}if: \$\{\{ !failure\(\) && !cancelled\(\) \}\}/);
+    // the check runs first in build; the two steps that push are gated on it (never the job)
+    expect(yml).toMatch(/^ {6}- name: Is WAHA_TAG already published\?\n {8}id: check$/m);
+    expect(yml.match(/if: steps\.check\.outputs\.published != 'true'/g)).toHaveLength(1);
+    expect(yml.match(/if: needs\.build\.outputs\.published != 'true'/g)).toHaveLength(1);
     expect(yml).toContain('"!docker/waha/**/*.md"');
   });
 
