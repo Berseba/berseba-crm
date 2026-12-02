@@ -101,10 +101,10 @@ is always the same: **upstream wins, our snippet goes alongside**, never rewriti
    chain. The `baseline.sql` block goes right after the definition it changes, never at the end
    of the file, where upstream appends on every release.
    **Upstream writes in 9NNN too since late October 2026** (9016 upward, 07xx in parallel), so
-   this range no longer protects us: ours so far (9001, 9002, 9004, 9005, 9006, 9007, 9008, 9009, 9010, 9011, 9012, 9013, 9014, 9015) sit below it. Until a new
-   range is decided, take the next free number **below 9016** (only 9015 left, taken by the media orphan scan indexes in December 2026; 9447/9448 were tried in
-   November and collided with upstream's 9448, so they became 9013/9014 in the v1.129.0 sync):
-   upstream only ever takes its ceiling + 1, so it never comes back down there. **A new range
+   this range no longer protects us: ours so far (9001, 9002, 9004, 9005, 9006, 9007, 9008, 9009, 9010, 9011, 9012, 9013, 9014, 9015) sit below it. There is no free
+   number left below 9016 (9015 was the last, taken by the media orphan scan indexes in December 2026; 9447/9448 were tried in
+   November and collided with upstream's 9448, so they became 9013/9014 in the v1.129.0 sync).
+   Below 9016 upstream only ever takes its ceiling + 1, so it never comes back down there. **A new range
    must be decided before the next migration after 9015 (none left below 9016).** The
    **timestamp** must be unique as well: upstream's `0722` took `20261022160000`, and our 9004
    moved to `20261022160001` in the v1.99.0 sync.
