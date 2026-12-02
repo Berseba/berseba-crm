@@ -195,7 +195,10 @@ export const wahaAdapter: ChannelAdapter = {
     sessionRef: string;
     phone: string | null;
     lid: string | null;
+    acervoLigado?: boolean;
   }): Promise<{ agenda: string | null; perfil: string | null } | null> {
+    // Berseba: NOWEB only serves /api/contacts with the store on; without it every call is a 400.
+    if (input.acervoLigado === false) return null;
     const client = getWahaClient();
     if (!client) return null;
     return consultarNomeDaAgenda(
