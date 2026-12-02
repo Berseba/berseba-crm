@@ -177,7 +177,7 @@ async function handle(req: NextRequest): Promise<Response> {
         phone: c.phone_number,
         lid: lidDe(c),
         // Berseba: sem o acervo o canal recusa a pergunta (400 no log dele a cada contato).
-        acervoLigado: lerGuardarHistorico(s.metadata),
+        acervoLigado: lerGuardarHistorico(sessaoDaConversa?.metadata),
       });
     } catch (err) {
       logger.warn("[contact-names] lookup falhou", {
