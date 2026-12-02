@@ -8,6 +8,26 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [2.28.0] — 2026-12-02
+
+### Adicionado
+
+- **Horários de avaliação do Jo OS para o Instituto Jordão** A assistente do Instituto Jordão ganha uma ferramenta que busca, na agenda do Jo OS, até três horários livres de avaliação na unidade que a pessoa escolheu, em dias diferentes. É só consulta: nada é marcado. Quando a pessoa escolhe um horário, a assistente passa a conversa para a equipe, que marca a avaliação no Jo OS e confirma. A ferramenta só existe para as organizações configuradas na instalação; para as demais empresas nada muda. Quando o Jo OS não responde, a assistente avisa que a equipe vai ver o melhor horário e passa a conversa adiante.
+
+### Corrigido
+
+- **A varredura do nome da agenda deixa de perguntar ao WhatsApp por conexão sem histórico guardado** A varredura que copia para a ficha o nome salvo na agenda do celular só perguntava com sucesso nas conexões com "Guardar histórico" ligado; nas demais, o WhatsApp recusava cada pergunta e enchia o log do canal de erros a cada 10 minutos. Agora essas conexões não são consultadas, e o contato é só carimbado como antes. Nenhum nome deixa de aparecer: nessas conexões a pergunta nunca teve resposta. Uma conexão cujo histórico é guardado fora do CRM precisa ligar "Guardar histórico" para continuar recebendo o nome.
+
+- **A limpeza diária de mídia deixa de estourar o tempo limite** A rotina que apaga todo dia as mídias vencidas e os arquivos sem dono falhava de vez em quando por demorar mais de 8 segundos na busca pelos arquivos órfãos. Dois índices novos no banco (fotos de perfil dos contatos e anexos das mensagens) deixam essa busca rápida. Nada muda na tela nem na retenção: a limpeza só passa a terminar sempre. A atualização cria os índices e pode segurar escritas em contatos e mensagens por alguns segundos.
+
+- **Bibliotecas internas do servidor e ferramentas de build e teste sobem para versões corrigidas** O aviso automático de segurança do repositório apontou problemas em bibliotecas que o sistema usa por dentro. A `hono` e a `@hono/node-server` (a base do servidor MCP interno) sobem para as versões que fecham esses avisos. O `terser` (que compacta o código na montagem), o `@vitest/mocker` (usado só nos testes) e o `cross-spawn` (usado por ferramentas de montagem) também sobem. Junto entram as atualizações menores de rotina (`@sentry/nextjs`, `vite`, `eslint`, `postcss`, `ws`).
+
+  Nenhuma tela, nenhuma configuração e nenhum comando mudam: quem opera uma VPS só precisa atualizar como de costume.
+
+- **O WAHA deixa de imprimir senhas no log** A cada partida o WAHA gerava usuário e senha do painel e da documentação da API e os escrevia em texto claro no log do contêiner, mesmo com os dois painéis fechados. Agora a documentação fica desligada e as senhas vêm de um segredo que a instalação já tem, então o log não carrega mais nenhuma. Na atualização o WAHA é recriado uma vez: as sessões pareadas voltam sozinhas, sem novo QR, e o WhatsApp do CRM fica alguns segundos sem responder. Nada a fazer.
+
+- **Mensagem de WhatsApp entregue não fica mais como "enviada"** Parte das mensagens que saíam pelo WhatsApp (pelo CRM ou pelo celular) ficava para sempre como "enviada", sem os dois tiques de entregue ou lida, embora o cliente tivesse recebido. Acontecia quando a confirmação do WhatsApp chegava antes de o CRM terminar de gravar a mensagem, o que é comum, e também nas mensagens antigas que o WhatsApp reenvia depois de uma reconexão. Agora a confirmação que chegou antes é aplicada assim que a mensagem é gravada, com a hora de entregue e lida. Nas mensagens antigas reenviadas, os tiques passam a aparecer, mas sem hora, porque o WhatsApp não informa quando elas foram entregues ou lidas. As mensagens que já ficaram presas antes desta versão não mudam. Não há nada a fazer na atualização.
+
 ## [2.27.0] — 2026-12-02
 
 ### ⚠️ Requer atenção
@@ -9902,7 +9922,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/berseba/berseba-crm/compare/v2.27.0...HEAD
+[Não lançado]: https://github.com/berseba/berseba-crm/compare/v2.28.0...HEAD
+[2.28.0]: https://github.com/berseba/berseba-crm/compare/v2.27.0...v2.28.0
 [2.27.0]: https://github.com/berseba/berseba-crm/compare/v2.26.0...v2.27.0
 [2.26.0]: https://github.com/berseba/berseba-crm/compare/v2.25.0...v2.26.0
 [2.25.0]: https://github.com/berseba/berseba-crm/compare/v2.24.0...v2.25.0
