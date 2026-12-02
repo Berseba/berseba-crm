@@ -103,7 +103,7 @@ import { nomeDoAgenteDeIA } from "@/lib/messaging/nome-do-agente-de-ia";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { applyEarlyAck } from "@/lib/waha/early-ack.berseba";
+import { aplicarAckAntecipadoDoEnvio } from "@/lib/channels/ack-antecipado-do-envio.berseba";
 import { enderecoDaUltimaRecebida } from "@/lib/channels/endereco-da-ultima-recebida";
 import type { Message } from "@/lib/types/messaging";
 
@@ -1804,8 +1804,14 @@ export async function sendMessageHandler(
       }
       // Berseba (#200, BERSEBA.md): NOWEB acks this send before the row above
       // got its id; `handleAck` dropped them. Re-read them now that it has it.
-      if (externalId && !c.is_group && (c.channel_sessions?.provider ?? DEFAULT_CHANNEL_PROVIDER) === "waha") {
-        await applyEarlyAck(createAdminClient, { id: c.channel_session_id, organization_id: ctx.organization_id }, externalId);
+      if (externalId) {
+        await aplicarAckAntecipadoDoEnvio(createAdminClient, {
+          provider: c.channel_sessions?.provider ?? DEFAULT_CHANNEL_PROVIDER,
+          isGroup: c.is_group,
+          channelSessionId: c.channel_session_id,
+          organizationId: ctx.organization_id,
+          externalId,
+        });
       }
     } catch (err) {
       if (err instanceof AgendaPuladoError) {
