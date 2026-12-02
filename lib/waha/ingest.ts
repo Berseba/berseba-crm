@@ -32,6 +32,7 @@ import {
 import { agenteAceitaComandoDeCelular, lerComandoDeControle } from "@/lib/escalacao/comando-de-canal";
 import { devolverAtendimentoAoAgente } from "@/lib/escalacao/retomada";
 import { ehMensagemAutomaticaDeOutroSistema } from "@/lib/escalacao/mensagem-automatica.berseba";
+import { applyEarlyAck } from "@/lib/waha/early-ack.berseba";
 import { getWahaClient } from "@/lib/waha/client";
 import { lerBloqueioDeChamadas } from "@/lib/organizacao/bloqueio-de-chamadas";
 import { acelerarPipelineDeEventos } from "@/lib/dev/kick-local-pipeline";
@@ -1830,6 +1831,11 @@ async function handleOutboundFromUserPhone(
     }
   }
 
+  // Berseba (#200, BERSEBA.md): the phone's ack 2/3 often lands before this
+  // `message.any`, and a replayed message carries its final ack; the row above
+  // is born "sent" either way (that is what fires `message.sent`).
+  if (bare) await applyEarlyAck(admin, session, bare, p.ack ?? null);
+
   // ── CONTROLE DO AUTOMÁTICO NESTA CONVERSA ─────────────────────────────────
   //
   // Três desfechos para uma mensagem `fromMe` que NÃO é eco:
@@ -1984,7 +1990,7 @@ async function handleOutboundFromUserPhone(
  * (ACK 2/3) recupera `failed`, como na main: a falha pode ter sido um timeout
  * antes da confirmação. ACK 0/1 não prova entrega e não recupera a falha.
  */
-async function handleAck(admin: Admin, session: Session, p: WahaPayload): Promise<void> {
+export async function handleAck(admin: Admin, session: Session, p: WahaPayload): Promise<void> {
   if (!p.id) return;
   const ack = p.ack ?? 0;
   const now = new Date().toISOString();
