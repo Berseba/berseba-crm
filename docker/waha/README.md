@@ -15,9 +15,30 @@ takes the upstream image as `ARG BASE`; the tag and the two bases (amd64 and arm
 upstream tags are single-arch) live in the `env` block of the workflow, the only place to
 edit on the next bump.
 
+## Bumping WAHA
+
+The image is one tag for both architectures: `ghcr.io/<owner>/waha-noweb:<WAHA_TAG>`
+(today `2026.10.1-p1`: WAHA 2026.10.1 NOWEB plus the two patches; `-pN` counts our rebuilds of the same
+WAHA version). The workflow builds amd64 and arm64 separately and merges them into that tag.
+
+1. `.github/workflows/publish-waha.yml`, `env` block: set `WAHA_TAG` and the two bases
+   (`BASE_AMD64` `devlikeapro/waha:latest-<version>`, `BASE_ARM64` `devlikeapro/waha:noweb-arm-<version>`).
+   If `patch-baileys.mjs` stops matching exactly once, the build fails on purpose: re-check whether the
+   new Baileys already has the fix before touching the patch.
+2. `hostgator-setup-kit/_common.sh`: set `WAHA_TAG_PADRAO` to the same tag and add the references that
+   leave to `waha_pin_anterior_do_kit` (the exact list of pins the kit itself wrote: the previous
+   `<owner>/waha-noweb:<tag>` goes there too; Plus, other registries and digests are never in it).
+3. Same tag in the default of `docker-compose.prod.yml` and `docker-compose.local.yml`, and in `e2e.yml`.
+4. Run the workflow (Actions, publish-waha) and make the GHCR package anonymously readable: it checks both
+   architectures at the end. Publish before the release that points at the new tag.
+5. Add the row/changes to `BERSEBA.md` and a `.changes/` fragment.
+
+Compose keeps `WAHA_NOWEB_WA_VERSION=auto-web`, so the WhatsApp Web version follows the server's.
+
 ## When to remove
 
 When an upstream WAHA release bundles a Baileys that has both the `<status>` ack
-(Baileys#2883 or equivalent) and the `offline_batch` fix. Then point the compose back at
-`devlikeapro/waha`, delete this folder and the workflow, and drop the matching row from
-`BERSEBA.md`.
+(Baileys#2883 or equivalent; devlikeapro/waha#2346) and the `offline_batch` fix (devlikeapro/waha#2349). Then point the compose back at
+`devlikeapro/waha` (compose files, `e2e.yml`, `WAHA_IMAGEM_NOME`/`WAHA_TAG_PADRAO` in the kit), keep the
+`waha-noweb` pins in `waha_pin_anterior_do_kit` so installs that carry them migrate back on update, delete
+this folder and the workflow, and drop the matching rows from `BERSEBA.md`.
