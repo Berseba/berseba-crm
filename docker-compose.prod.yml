@@ -313,16 +313,16 @@ services:
       # (`2.3000.…`; só vale se for maior que a embutida).
       WAHA_NOWEB_WA_VERSION: ${WAHA_NOWEB_WA_VERSION:-auto-web}
       WAHA_DASHBOARD_ENABLED: "false"    # nunca expor o dashboard num template público
-      # Swagger também desligado: nada aqui o usa, e o padrão do WAHA é ligado.
+      # Swagger disabled too: nothing here uses it, and WAHA enables it by default.
       WHATSAPP_SWAGGER_ENABLED: "false"
-      # Sem usuário e senha do dashboard e do swagger no ambiente, o WAHA GERA
-      # os quatro a cada partida e os imprime em texto claro no log (bloco
-      # "Generated credentials"), mesmo com os dois painéis desligados. Medido
-      # na VPS em 02/12/2026. Os painéis não atendem ninguém, então a senha é
-      # derivada de um segredo que o `.env` já tem, sem valor fixo no arquivo
-      # e sem o kit gerar chave nova: o hash da chave da API não serve de
-      # credencial em lugar nenhum (o app manda o plaintext). Nomes EXATOS do
-      # WAHA 2026.10.1 (src/core/auth/config.ts e modules/waha-swagger).
+      # Without a dashboard and swagger username and password in the environment,
+      # WAHA GENERATES all four on every start and prints them in clear text in
+      # the log ("Generated credentials" block), even with both panels disabled.
+      # Measured on the VPS on 2026-12-02. The panels serve nobody, so the
+      # password is derived from a secret `.env` already holds: no fixed value in
+      # this file and no new key for the kit to generate. The hash of the API key
+      # is no credential anywhere (the app sends the plaintext). Names are EXACT
+      # for WAHA 2026.10.1 (src/core/auth/config.ts and modules/waha-swagger).
       WAHA_DASHBOARD_USERNAME: deskcomm
       WAHA_DASHBOARD_PASSWORD: ${WAHA_API_KEY_SHA512}
       WHATSAPP_SWAGGER_USERNAME: deskcomm

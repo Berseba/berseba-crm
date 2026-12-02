@@ -4,57 +4,60 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * Sem usuário e senha do dashboard e do swagger no ambiente, o WAHA GERA os
- * quatro a cada partida e os imprime em texto claro no log ("Generated
- * credentials"), mesmo com os dois painéis desligados (código da imagem
- * 2026.10.1: src/core/auth/config.ts imprime todo valor gerado, sem olhar as
- * flags *_ENABLED). Medido na VPS em 2026-12-02.
+ * Without a dashboard and swagger username and password in the environment,
+ * WAHA GENERATES all four on every start and prints them in clear text in the
+ * log ("Generated credentials"), even with both panels disabled (image
+ * 2026.10.1: src/core/auth/config.ts prints every generated value and ignores
+ * the *_ENABLED flags). Measured on the VPS on 2026-12-02.
  *
- * Só lê arquivo, sem docker.
+ * Reads a file only, no docker.
  */
 
-const RAIZ = path.resolve(__dirname, "..", "..");
+const ROOT = path.resolve(__dirname, "..", "..");
 
-/** Linhas do serviço `waha` do compose de produção, sem comentário. */
-function ambienteDoWaha(): string[] {
-  const texto = fs.readFileSync(path.join(RAIZ, "docker-compose.prod.yml"), "utf8");
-  const linhas = texto.split("\n");
-  const ini = linhas.findIndex((l) => /^ {2}waha:\s*$/.test(l));
-  expect(ini, "serviço waha não encontrado").toBeGreaterThan(-1);
-  let fim = linhas.findIndex((l, i) => i > ini && /^ {2}[A-Za-z0-9_-]+:\s*$/.test(l));
-  if (fim === -1) fim = linhas.length;
-  return linhas
-    .slice(ini, fim)
+/** Lines of the `waha` service in the production compose, comments stripped. */
+function wahaEnvironment(): string[] {
+  const text = fs.readFileSync(path.join(ROOT, "docker-compose.prod.yml"), "utf8");
+  const lines = text.split("\n");
+  const start = lines.findIndex((l) => /^ {2}waha:\s*$/.test(l));
+  expect(start, "waha service not found").toBeGreaterThan(-1);
+  let end = lines.findIndex((l, i) => i > start && /^ {2}[A-Za-z0-9_-]+:\s*$/.test(l));
+  if (end === -1) end = lines.length;
+  return lines
+    .slice(start, end)
     .map((l) => l.trim())
     .filter((l) => l && !l.startsWith("#"));
 }
 
-function valorDe(linhas: string[], chave: string): string | undefined {
-  const l = linhas.find((x) => x.startsWith(`${chave}:`));
-  return l?.slice(chave.length + 1).split(/\s#/)[0]!.trim();
+function valueOf(lines: string[], key: string): string | undefined {
+  const line = lines.find((x) => x.startsWith(`${key}:`));
+  return line?.slice(key.length + 1).split(/\s#/)[0]!.trim();
 }
 
-describe("o WAHA de produção não gera credenciais no log", () => {
-  const env = ambienteDoWaha();
+describe("the production WAHA does not generate credentials in the log", () => {
+  const env = wahaEnvironment();
 
   it.each(["WAHA_DASHBOARD_PASSWORD", "WHATSAPP_SWAGGER_PASSWORD"])(
-    "%s vem de segredo do .env, nunca de valor fixo",
-    (chave) => {
-      expect(valorDe(env, chave), `${chave} ausente: o WAHA geraria e imprimiria`).toBe("${WAHA_API_KEY_SHA512}");
+    "%s comes from a secret in .env, never a fixed value",
+    (key) => {
+      expect(valueOf(env, key), `${key} missing: WAHA would generate and print it`).toBe("${WAHA_API_KEY_SHA512}");
     },
   );
 
-  it.each(["WAHA_DASHBOARD_USERNAME", "WHATSAPP_SWAGGER_USERNAME"])("%s está definido", (chave) => {
-    // Sem o usuário o WAHA gera 'admin' e imprime o bloco do mesmo jeito.
-    expect(valorDe(env, chave), `${chave} ausente`).toBeTruthy();
+  it.each(["WAHA_DASHBOARD_USERNAME", "WHATSAPP_SWAGGER_USERNAME"])("%s is set to a non-empty value", (key) => {
+    // Without the username WAHA generates 'admin' and prints the same block.
+    // An empty value counts as absent for WAHA, so strip quotes before checking.
+    const value = valueOf(env, key);
+    expect(value, `${key} missing`).toBeDefined();
+    expect(value!.replace(/^["']|["']$/g, ""), `${key} is empty`).toMatch(/^\S+$/);
   });
 
-  it("os dois painéis seguem desligados", () => {
-    expect(valorDe(env, "WAHA_DASHBOARD_ENABLED")).toBe('"false"');
-    expect(valorDe(env, "WHATSAPP_SWAGGER_ENABLED")).toBe('"false"');
+  it("both panels stay disabled", () => {
+    expect(valueOf(env, "WAHA_DASHBOARD_ENABLED")).toBe('"false"');
+    expect(valueOf(env, "WHATSAPP_SWAGGER_ENABLED")).toBe('"false"');
   });
 
-  it("nenhuma das chaves de senha abre o acesso (NO_PASSWORD)", () => {
+  it("neither password key opens access (NO_PASSWORD)", () => {
     expect(env.join("\n")).not.toMatch(/(DASHBOARD|SWAGGER)_NO_PASSWORD/);
   });
 });
