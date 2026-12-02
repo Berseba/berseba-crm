@@ -35,14 +35,48 @@ arquitetura_suportada_pelo_kit() {
   esac
 }
 
-# WAHA publica NOWEB em tags distintas por arquitetura. O instalador grava
-# essa referência no .env; `enter_project` também cobre um .env antigo sem a
-# variável. A tag é fixa e corresponde à mesma versão funcional em ambas.
+# A imagem padrão do WAHA é a NOSSA, `waha-noweb`: a WAHA oficial da mesma versão
+# com dois patches da Baileys (issue #183; docker/waha/README.md). É UMA tag
+# multi-arch (amd64 + arm64), então as duas arquiteturas usam a mesma referência
+# e nenhuma atualização volta para a WAHA sem patch. O dono vem de `IMG_NS`, a
+# fonte única do namespace (mesmo mecanismo das imagens do app). Quem confere a
+# tag é .github/workflows/publish-waha.yml (`WAHA_TAG`).
+# Bumpar o WAHA = trocar `WAHA_TAG_PADRAO` AQUI, acrescentar as referências que
+# saem em `waha_pin_anterior_do_kit` (abaixo) e mudar o default do
+# `docker-compose.prod.yml`, do `docker-compose.local.yml` e do e2e.yml.
+WAHA_IMAGEM_NOME="waha-noweb"
+WAHA_TAG_PADRAO="2026.10.1-p1"
+imagem_waha_padrao_para_arquitetura() {  # imagem_waha_padrao_para_arquitetura <uname -m> (a imagem é a mesma nas duas)
+  printf '%s/%s:%s' "$IMG_NS" "$WAHA_IMAGEM_NOME" "$WAHA_TAG_PADRAO"
+}
+
 imagem_waha_padrao_para_host() {
-  case "$(uname -m 2>/dev/null || true)" in
-    aarch64|arm64) printf '%s' 'devlikeapro/waha:noweb-arm-2026.7.2' ;;
-    *)             printf '%s' 'devlikeapro/waha:latest-2026.7.2' ;;
+  imagem_waha_padrao_para_arquitetura "$(uname -m 2>/dev/null || true)"
+}
+
+# Os pins que o PRÓPRIO kit já gravou como padrão num `.env` e que um bump
+# substitui. Lista EXATA, e é de propósito: tag que não está aqui — WAHA Plus,
+# registry próprio, digest (@sha256), outra versão do Core que o operador
+# escolheu — é decisão de quem opera e fica intacta. Prefixo (`latest-20*`)
+# engoliria essa escolha. A cada bump entram aqui as referências que saem.
+waha_pin_anterior_do_kit() {  # waha_pin_anterior_do_kit <WAHA_IMAGE do .env> → 0 = trocar pelo padrão atual
+  case "${1:-}" in
+    devlikeapro/waha:latest-2026.7.2|devlikeapro/waha:noweb-arm-2026.7.2) return 0 ;;
+    devlikeapro/waha:latest-2026.10.1|devlikeapro/waha:noweb-arm-2026.10.1) return 0 ;;
   esac
+  return 1
+}
+
+# A WAHA que a atualização vai deixar no .env, pura nos argumentos: o padrão da
+# arquitetura quando o valor é um pin anterior do kit (ou, em ARM, um padrão
+# amd64 conhecido), senão o próprio valor. É o que o pré-voo sonda e o que
+# `gravar_imagens` grava — as duas leituras não podem divergir.
+waha_destino_da_atualizacao() {  # waha_destino_da_atualizacao <uname -m> <WAHA_IMAGE efetiva>
+  if waha_amd64_conhecido_em_arm "${1:-}" "${2:-}" || waha_pin_anterior_do_kit "${2:-}"; then
+    imagem_waha_padrao_para_arquitetura "${1:-}"
+  else
+    printf '%s' "${2:-}"
+  fi
 }
 
 # Quem já roda em ARM (#1266) tem no .env o WAHA que o install.sh antigo
@@ -53,7 +87,7 @@ imagem_waha_padrao_para_host() {
 waha_amd64_conhecido_em_arm() {  # waha_amd64_conhecido_em_arm <arquitetura> <WAHA_IMAGE do .env> → 0 = trocar
   case "${1:-}" in aarch64|arm64) ;; *) return 1 ;; esac
   case "${2:-}" in
-    ""|devlikeapro/waha|devlikeapro/waha:latest|devlikeapro/waha:latest-2026.7.2) return 0 ;;
+    ""|devlikeapro/waha|devlikeapro/waha:latest|devlikeapro/waha:latest-2026.7.2|devlikeapro/waha:latest-2026.10.1) return 0 ;;
   esac
   return 1
 }
@@ -1582,7 +1616,7 @@ recriar_o_proxy() {
 
 # ── O rollback dos pins de versão (#1955, critério 4) ───────────────────────
 #
-# `gravar_imagens` troca os OITO pins de versão do `.env` ANTES de baixar
+# `gravar_imagens` troca os NOVE pins de versão do `.env` (os oito do CRM + o do WAHA) ANTES de baixar
 # qualquer coisa, e o `update.sh` exporta as quatro imagens por cima. Daí em
 # diante, TODO `docker compose up -d` usa o endereço da versão NOVA — inclusive
 # o da volta, o do gatilho de saída e o do `up -d` manual que o dono roda
@@ -1593,7 +1627,7 @@ recriar_o_proxy() {
 # arquivo E reexporta as variáveis, porque o compose prefere o ambiente ao
 # `.env` — restaurar só o arquivo seria rollback no papel, com o ambiente ainda
 # apontando para a versão que falhou.
-CHAVES_DE_VERSAO="APP_IMAGE APP_PULL_POLICY WORKER_IMAGE WORKER_PULL_POLICY SCHEDULER_IMAGE SCHEDULER_PULL_POLICY VOICE_AGENT_IMAGE VOICE_AGENT_PULL_POLICY"
+CHAVES_DE_VERSAO="APP_IMAGE APP_PULL_POLICY WORKER_IMAGE WORKER_PULL_POLICY SCHEDULER_IMAGE SCHEDULER_PULL_POLICY VOICE_AGENT_IMAGE VOICE_AGENT_PULL_POLICY WAHA_IMAGE"
 SNAPSHOT_DE_VERSAO=".deskcomm-env-antes-do-update"
 
 armar_rollback_de_versao() {  # armar_rollback_de_versao <envfile>
@@ -2742,6 +2776,7 @@ preflight_instalacao() { # <X.Y.Z> <linux/platform> <WAHA_IMAGE efetiva>
 # Confere uma atualização real sem mudar o .env. No ARM64 legado, apenas os
 # defaults AMD64 conhecidos serão migrados por gravar_imagens DEPOIS do backup;
 # a sonda usa o destino futuro para não rejeitar falsamente a instalação.
+# Os pins antigos do kit (7.2 e 10.1) migram em ambas as arquiteturas.
 # WAHA customizada/Plus nunca é substituída nem na sonda nem no update.
 preflight_plataforma_atualizacao() { # <vX.Y.Z> <linux/platform>; usa WAHA_IMAGE carregada
   local tag="${1:-}" plataforma="${2:-}" versao waha
@@ -2751,9 +2786,12 @@ preflight_plataforma_atualizacao() { # <vX.Y.Z> <linux/platform>; usa WAHA_IMAGE
   fi
   versao="${tag#v}"
   waha="${WAHA_IMAGE:-$(imagem_waha_padrao_para_host)}"
-  if [ "$plataforma" = linux/arm64 ] && waha_amd64_conhecido_em_arm arm64 "$waha"; then
-    waha='devlikeapro/waha:noweb-arm-2026.7.2'
-  fi
+  # O destino vale nas duas arquiteturas: o pin antigo do kit também migra em
+  # x86, e a sonda tem de provar a imagem que o `gravar_imagens` vai gravar.
+  case "$plataforma" in
+    linux/arm64) waha="$(waha_destino_da_atualizacao arm64 "$waha")" ;;
+    *)           waha="$(waha_destino_da_atualizacao x86_64 "$waha")" ;;
+  esac
   preflight_imagens_crm "$versao" "$plataforma" || return 1
   if ! manifesto_tem_plataforma "$waha" "$plataforma"; then
     printf 'WAHA_IMAGE %s não oferece %s; não alterei a escolha do operador.\n' "$waha" "$plataforma" >&2
@@ -2933,13 +2971,14 @@ gravar_imagens() {
   # assim que a troca chega já na atualização que a traz. O export vale porque
   # o compose prefere a variável do ambiente (que o enter_project exportou com o
   # valor velho) à do .env.
-  local waha_atual
+  local waha_atual waha_destino
   waha_atual="$(sed -n 's/^WAHA_IMAGE=//p' "$envfile" 2>/dev/null | tail -1 | tr -d "\"'")"
-  if waha_amd64_conhecido_em_arm "$(uname -m 2>/dev/null || true)" "$waha_atual"; then
-    WAHA_IMAGE="$(imagem_waha_padrao_para_host)"
+  waha_destino="$(waha_destino_da_atualizacao "$(uname -m 2>/dev/null || true)" "$waha_atual")"
+  if [ "$waha_destino" != "$waha_atual" ]; then
+    WAHA_IMAGE="$waha_destino"
     export WAHA_IMAGE
     set_env_var "$envfile" WAHA_IMAGE "$WAHA_IMAGE"
-    c_ylw "$(t "  (WAHA trocado para a variante oficial ARM64: {1})" "$WAHA_IMAGE")"
+    c_ylw "$(t "  (WAHA atualizado de {1} para {2}; as sessões pareadas continuam no volume)" "${waha_atual:-(vazio)}" "$WAHA_IMAGE")"
   fi
   # O par dos avisos com o app fechado mora aqui pelo MESMO motivo do WAHA
   # acima: é a função que o update.sh antigo chama depois de reler o kit, então

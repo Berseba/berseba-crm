@@ -3,6 +3,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$ROOT/hostgator-setup-kit/_common.sh"
 IMG_NS=ghcr.io/exemplo
+NOVA="$IMG_NS/waha-noweb:2026.10.1-p1"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -34,10 +35,42 @@ test "$WAHA_IMAGE" = "$TEST_BAD_IMAGE"
 unset TEST_BAD_IMAGE
 ok 'WAHA Plus customizada compatível passa' preflight_plataforma_atualizacao v1.66.1 linux/arm64
 grep -q 'registry.exemplo/waha-plus:custom linux/arm64' "$TMP/probes"
-WAHA_IMAGE=devlikeapro/waha:latest-2026.7.2
-ok 'WAHA padrão antiga migra só na sonda ARM64' preflight_plataforma_atualizacao v1.66.1 linux/arm64
-grep -q 'devlikeapro/waha:noweb-arm-2026.7.2 linux/arm64' "$TMP/probes"
-test "$WAHA_IMAGE" = devlikeapro/waha:latest-2026.7.2
+# Pins que o kit gravou (7.2 e 10.1, x86 e ARM64) migram para a imagem corrigida,
+# multi-arch, e a sonda prova a imagem NOVA em ambas as arquiteturas.
+for antigo in devlikeapro/waha:latest-2026.7.2 devlikeapro/waha:noweb-arm-2026.7.2 devlikeapro/waha:latest-2026.10.1 devlikeapro/waha:noweb-arm-2026.10.1; do
+  for plat in linux/amd64 linux/arm64; do
+    WAHA_IMAGE=$antigo
+    : > "$TMP/probes"
+    ok "pin $antigo migra só na sonda $plat" preflight_plataforma_atualizacao v1.66.1 "$plat"
+    grep -q "^$NOVA $plat\$" "$TMP/probes" || { echo "✗ $antigo: sonda não provou $NOVA em $plat"; exit 1; }
+    ! grep -q "^$antigo " "$TMP/probes" || { echo "✗ $antigo foi sondada em $plat"; exit 1; }
+    test "$WAHA_IMAGE" = "$antigo"
+  done
+done
+WAHA_IMAGE="$NOVA"
+: > "$TMP/probes"
+ok 'a imagem corrigida já gravada passa nas duas arquiteturas' preflight_plataforma_atualizacao v1.66.1 linux/amd64
+ok 'a imagem corrigida já gravada passa em ARM64' preflight_plataforma_atualizacao v1.66.1 linux/arm64
+grep -q "^$NOVA linux/amd64\$" "$TMP/probes" && grep -q "^$NOVA linux/arm64\$" "$TMP/probes"
+
+# A decisão pura: o que a atualização deixa no .env, para cada valor possível.
+d() { waha_destino_da_atualizacao "$@"; }
+for arch in x86_64 aarch64; do
+  for antigo in devlikeapro/waha:latest-2026.7.2 devlikeapro/waha:noweb-arm-2026.7.2 devlikeapro/waha:latest-2026.10.1 devlikeapro/waha:noweb-arm-2026.10.1; do
+    test "$(d "$arch" "$antigo")" = "$NOVA" || { echo "✗ $antigo em $arch não migrou para $NOVA"; exit 1; }
+  done
+  test "$(d "$arch" "$NOVA")" = "$NOVA"
+done
+test "$(d aarch64 devlikeapro/waha)" = "$NOVA"
+test "$(d aarch64 '')" = "$NOVA"
+# Escolha do operador: Plus, registry próprio, digest, outra versão do Core. Nunca muda.
+DIG='devlikeapro/waha:latest-2026.10.1@sha256:0000000000000000000000000000000000000000000000000000000000000000'
+for custom in devlikeapro/waha-plus:2026.7.2 devlikeapro/waha-plus:noweb-2026.10.1 registry.exemplo/waha:latest-2026.7.2 devlikeapro/waha:latest-2026.8.2 devlikeapro/waha:noweb "$DIG" "$IMG_NS/waha-noweb:2026.10.1-p0"; do
+  for arch in x86_64 aarch64; do
+    test "$(d "$arch" "$custom")" = "$custom" || { echo "✗ $custom em $arch foi trocada"; exit 1; }
+  done
+done
+echo '✓ destino da WAHA: pin anterior do kit migra; escolha do operador fica'
 reject 'canal móvel não é update versionado' preflight_plataforma_atualizacao stable linux/arm64
 
 # O updater decide no-op/downgrade antes do preflight. Uma atualização real

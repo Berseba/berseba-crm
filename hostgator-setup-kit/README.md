@@ -109,7 +109,7 @@ Owner/Admin. Não dá para hospedar vários clientes numa conta só.
 ## Requisitos do VPS
 
 - **Arquitetura x86_64/amd64 ou ARM64/aarch64.** As imagens DeskcommCRM são publicadas para
-  `linux/amd64` e `linux/arm64`; o instalador seleciona a variante oficial ARM64 NOWEB do WAHA.
+  `linux/amd64` e `linux/arm64`; o WAHA padrão é a imagem corrigida `waha-noweb`, multi-arch (a mesma referência nas duas arquiteturas).
   O modo com Supabase self-hosted na mesma VPS também funciona em ARM64: a versão upstream
   fixada pelo kit (`self-hosted/v0.8.1`) e as imagens dos seus 11 serviços têm manifestos
   `linux/arm64` na ref atualmente validada. O pré-voo descobre e testa a lista inteira

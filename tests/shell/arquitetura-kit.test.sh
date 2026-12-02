@@ -96,6 +96,10 @@ for cmd in docker curl git; do
   fi
 done
 
+# A imagem padrão é a corrigida, multi-arch, e o dono vem de IMG_NS (nunca de literal aqui).
+NOVA="$(cd "$TMP" && env FAKE_ARCH=x86_64 PATH="$TMP/bin:$PATH" \
+  bash -c '. "$1"; printf "%s/waha-noweb:2026.10.1-p1" "$IMG_NS"' _ "$COMMON")"
+
 # Contrapeso: ARM64 agora atravessa a guarda sem consultar Docker nem tentar
 # construir imagem na VPS; a seleção de WAHA fica a cargo do instalador.
 for arch in aarch64 arm64; do
@@ -110,19 +114,19 @@ for arch in aarch64 arm64; do
 
   imagem_waha="$(cd "$TMP" && env FAKE_ARCH="$arch" PATH="$TMP/bin:$PATH" \
     bash -c '. "$1"; imagem_waha_padrao_para_host' _ "$COMMON")"
-  if [ "$imagem_waha" != 'devlikeapro/waha:noweb-arm-2026.7.2' ]; then
+  if [ "$imagem_waha" != "$NOVA" ]; then
     printf '✗ ARM64 (%s) escolheu WAHA inesperado: %s\n' "$arch" "$imagem_waha"; fail=1
   else
-    printf '✓ ARM64 (%s) escolhe WAHA NOWEB ARM64 pinado\n' "$arch"
+    printf '✓ ARM64 (%s) escolhe a imagem corrigida multi-arch\n' "$arch"
   fi
 done
 
 imagem_waha="$(cd "$TMP" && env FAKE_ARCH=x86_64 PATH="$TMP/bin:$PATH" \
   bash -c '. "$1"; imagem_waha_padrao_para_host' _ "$COMMON")"
-if [ "$imagem_waha" != 'devlikeapro/waha:latest-2026.7.2' ]; then
+if [ "$imagem_waha" != "$NOVA" ]; then
   printf '✗ x86_64 escolheu WAHA inesperado: %s\n' "$imagem_waha"; fail=1
 else
-  printf '✓ x86_64 mantém o WAHA NOWEB pinado atual\n'
+  printf '✓ x86_64 escolhe a mesma imagem corrigida multi-arch\n'
 fi
 
 # Contrapeso: a guarda não pode transformar o requisito amd64 numa recusa geral.

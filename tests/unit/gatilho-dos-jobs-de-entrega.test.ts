@@ -71,6 +71,24 @@ const GATILHO_ESPERADO: Record<string, { condicao: string | null; efeito: string
       "This job brings the upstream release into our main every Monday, as a PR. " +
       "Switching it off makes the fork silently stop tracking upstream — no PR, no warning.",
   },
+  "publish-waha.yml::build": {
+    condicao: null,
+    efeito:
+      "Builds the patched WAHA image per platform (issue #183). Switching it off leaves the " +
+      "manifest job without inputs and the VPS without the Baileys fixes.",
+  },
+  "publish-waha.yml::manifest": {
+    condicao: null,
+    efeito:
+      "Joins the amd64 and arm64 builds under the tag the compose pulls. Switching it off " +
+      "publishes per-platform tags nobody references.",
+  },
+  "publish-waha.yml::verify-public": {
+    condicao: null,
+    efeito:
+      "Proves the package is public, so the VPS can pull without a credential. Switching it " +
+      "off lets a private package go unnoticed until the pull fails on the server.",
+  },
   // --- a cadeia que leva o conserto até a VPS ---------------------------------
   "release.yml::abrir-pr-de-release": {
     condicao: "github.event_name == 'workflow_dispatch'",
