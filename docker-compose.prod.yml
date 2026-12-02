@@ -313,6 +313,20 @@ services:
       # (`2.3000.…`; só vale se for maior que a embutida).
       WAHA_NOWEB_WA_VERSION: ${WAHA_NOWEB_WA_VERSION:-auto-web}
       WAHA_DASHBOARD_ENABLED: "false"    # nunca expor o dashboard num template público
+      # Swagger disabled too: nothing here uses it, and WAHA enables it by default.
+      WHATSAPP_SWAGGER_ENABLED: "false"
+      # Without a dashboard and swagger username and password in the environment,
+      # WAHA GENERATES all four on every start and prints them in clear text in
+      # the log ("Generated credentials" block), even with both panels disabled.
+      # Measured on the VPS on 2026-12-02. The panels serve nobody, so the
+      # password is derived from a secret `.env` already holds: no fixed value in
+      # this file and no new key for the kit to generate. The hash of the API key
+      # is no credential anywhere (the app sends the plaintext). Names are EXACT
+      # for WAHA 2026.10.1 (src/core/auth/config.ts and modules/waha-swagger).
+      WAHA_DASHBOARD_USERNAME: deskcomm
+      WAHA_DASHBOARD_PASSWORD: ${WAHA_API_KEY_SHA512}
+      WHATSAPP_SWAGGER_USERNAME: deskcomm
+      WHATSAPP_SWAGGER_PASSWORD: ${WAHA_API_KEY_SHA512}
       # Sem isto o container volta e as sessões ficam STOPPED: o número continua
       # pareado em /app/.sessions, mas nada entra nem sai até alguém clicar
       # Reconectar. True retoma as que já existiam — não reloga, não pede QR.
