@@ -1803,15 +1803,28 @@ export async function sendMessageHandler(
       if (updated) message = updated as unknown as Message;
       }
       // Berseba (#200, BERSEBA.md): NOWEB acks this send before the row above
-      // got its id; `handleAck` dropped them. Re-read them now that it has it.
-      if (externalId) {
-        await aplicarAckAntecipadoDoEnvio(createAdminClient, {
+      // got its id; `handleAck` dropped them. Re-read them now that it has it,
+      // and answer with the row as it now is (best effort: the send succeeded).
+      if (
+        externalId &&
+        (await aplicarAckAntecipadoDoEnvio(createAdminClient, {
           provider: c.channel_sessions?.provider ?? DEFAULT_CHANNEL_PROVIDER,
           isGroup: c.is_group,
           channelSessionId: c.channel_session_id,
           organizationId: ctx.organization_id,
           externalId,
-        });
+        }))
+      ) {
+        try {
+          const { data: comAck } = await supabase
+            .from("messages")
+            .select(MSG_COLS)
+            .eq("id", message.id)
+            .maybeSingle();
+          if (comAck) message = comAck as unknown as Message;
+        } catch {
+          // The row is right in the database; only this answer keeps "sent".
+        }
       }
     } catch (err) {
       if (err instanceof AgendaPuladoError) {

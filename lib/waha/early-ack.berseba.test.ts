@@ -12,6 +12,11 @@
  *
  * Sabotage: drop either `applyEarlyAck` call (`app/api/v1/messages/_handler.ts`,
  * `lib/waha/ingest.ts`) and its case ends "sent" again.
+ *
+ * Also: a replay's ack moves the status without stamping the replay time; an ack
+ * archived by another channel is ignored; a row written with the full id
+ * (`true_<chat>_<bare>`, WEBJS approved reply) is found; the send handler answers
+ * with the row as the ack left it.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -24,6 +29,7 @@ vi.mock("@/lib/messaging/nome-do-agente-de-ia", () => ({ nomeDoAgenteDeIA: vi.fn
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import type { SendMessageInput } from "@/lib/schemas";
+import { applyEarlyAck } from "@/lib/waha/early-ack.berseba";
 import { dispatchWahaEvent, type WahaEnvelope } from "@/lib/waha/ingest";
 import { criarDubleDoHandler, type LinhaDoDuble } from "@/tests/helpers/duble-do-handler";
 
@@ -187,7 +193,7 @@ describe("phone send: the ack beats message.any (order 2)", () => {
 });
 
 describe("replayed phone message (order 3)", () => {
-  it("a message re-emitted with ack 3 is read, with both timestamps", async () => {
+  it("a message re-emitted with ack 3 is read, without stamping the replay time", async () => {
     const tables: Record<string, Row[]> = { messages: [], webhook_events_log: [] };
     const admin = fakeAdmin(tables);
 
@@ -195,8 +201,61 @@ describe("replayed phone message (order 3)", () => {
 
     const [row] = tables.messages!.filter((m) => m.sent_via === "external_device");
     expect(row).toMatchObject({ status: "read", ack: 3 });
+    // Read 3 h ago or a minute ago: the payload does not say, so no time is invented.
+    expect(row!.delivered_at ?? null).toBeNull();
+    expect(row!.read_at ?? null).toBeNull();
+  });
+
+  it("an archived ack 2 keeps its time; the payload's ack 3 moves the status only", async () => {
+    const tables: Record<string, Row[]> = { messages: [], webhook_events_log: [] };
+    const admin = fakeAdmin(tables);
+
+    await webhook(admin, tables.webhook_events_log!, ack(2));
+    await webhook(admin, tables.webhook_events_log!, fromPhone(3));
+
+    const [row] = tables.messages!.filter((m) => m.sent_via === "external_device");
+    expect(row).toMatchObject({ status: "read", ack: 3 });
     expect(row!.delivered_at).toEqual(expect.any(String));
-    expect(row!.read_at).toEqual(expect.any(String));
+    expect(row!.read_at ?? null).toBeNull();
+  });
+});
+
+describe("applyEarlyAck on its own", () => {
+  const archived = (n: number, channel = SESSION_ID): Row => ({
+    id: `log-${n}-${channel}`,
+    organization_id: ORG,
+    channel_session_id: channel,
+    provider: "waha",
+    event_type: "message.ack",
+    external_id: `true_${CHAT}_${BARE}`,
+    payload_parsed: { event: "message.ack", payload: { id: `true_${CHAT}_${BARE}`, ack: n } },
+    received_at: new Date().toISOString(),
+  });
+  const sentRow = (externalId: string): Row => ({
+    id: "msg-1",
+    organization_id: ORG,
+    external_id: externalId,
+    status: "sent",
+    ack: 0,
+    delivered_at: null,
+    read_at: null,
+  });
+
+  it("ignores an ack archived by another channel of the organization", async () => {
+    const other = "66666666-6666-4666-8666-666666660200";
+    const tables: Record<string, Row[]> = { messages: [sentRow(BARE)], webhook_events_log: [archived(2, other)] };
+
+    expect(await applyEarlyAck(fakeAdmin(tables) as never, SESSION, BARE)).toBeNull();
+    expect(tables.messages![0]).toMatchObject({ status: "sent", ack: 0, delivered_at: null });
+  });
+
+  it("finds a row written with the full id (WEBJS approved reply)", async () => {
+    const full = `true_${CHAT}_${BARE}`;
+    const tables: Record<string, Row[]> = { messages: [sentRow(full)], webhook_events_log: [archived(2)] };
+
+    expect(await applyEarlyAck(fakeAdmin(tables) as never, SESSION, full)).toBe(2);
+    expect(tables.messages![0]).toMatchObject({ status: "delivered", ack: 2 });
+    expect(tables.messages![0]!.delivered_at).toEqual(expect.any(String));
   });
 });
 
@@ -237,9 +296,15 @@ describe("CRM send: the acks arrive before the id is written (order 1)", () => {
       }),
     );
 
-    await sendMessageHandler(duble.supabase, ctx, { conversation_id: CONV, type: "text", body: "oi" } as SendMessageInput);
+    const answered = await sendMessageHandler(duble.supabase, ctx, {
+      conversation_id: CONV,
+      type: "text",
+      body: "oi",
+    } as SendMessageInput);
 
     expect(duble.mensagens).toHaveLength(1);
+    // The API caller gets the row as the ack left it, not the stale "sent"/ack 0.
+    expect(answered).toMatchObject({ status: "delivered", ack: 2 });
     expect(duble.mensagens[0]).toMatchObject({ external_id: BARE, status: "delivered", ack: 2 });
     expect(duble.mensagens[0]!.delivered_at).toEqual(expect.any(String));
   });

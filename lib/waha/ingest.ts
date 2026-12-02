@@ -1834,7 +1834,7 @@ async function handleOutboundFromUserPhone(
   // Berseba (#200, BERSEBA.md): the phone's ack 2/3 often lands before this
   // `message.any`, and a replayed message carries its final ack; the row above
   // is born "sent" either way (that is what fires `message.sent`).
-  if (bare) await applyEarlyAck(admin, session, bare, p.ack ?? null);
+  if (bare && p.id) await applyEarlyAck(admin, session, p.id, p.ack ?? null);
 
   // ── CONTROLE DO AUTOMÁTICO NESTA CONVERSA ─────────────────────────────────
   //
@@ -1990,7 +1990,14 @@ async function handleOutboundFromUserPhone(
  * (ACK 2/3) recupera `failed`, como na main: a falha pode ter sido um timeout
  * antes da confirmação. ACK 0/1 não prova entrega e não recupera a falha.
  */
-export async function handleAck(admin: Admin, session: Session, p: WahaPayload): Promise<void> {
+export async function handleAck(
+  admin: Admin,
+  session: Session,
+  p: WahaPayload,
+  // Berseba (#200, BERSEBA.md): `false` for an ack carried by a replayed message,
+  // whose moment is unknown; the status still moves, the times stay empty.
+  { carimbar = true }: { carimbar?: boolean } = {},
+): Promise<void> {
   if (!p.id) return;
   const ack = p.ack ?? 0;
   const now = new Date().toISOString();
@@ -2030,8 +2037,8 @@ export async function handleAck(admin: Admin, session: Session, p: WahaPayload):
 
   // Ordem das horas: entregue antes de lido. "Lido sem entregue antes" carimba
   // as duas com o mesmo `now`, como o Zernio. Cada coluna só recebe a primeira.
-  if (ack >= 2) await carimbarUmaVez(admin, session, candidates, "delivered_at", now);
-  if (ack >= 3) await carimbarUmaVez(admin, session, candidates, "read_at", now);
+  if (carimbar && ack >= 2) await carimbarUmaVez(admin, session, candidates, "delivered_at", now);
+  if (carimbar && ack >= 3) await carimbarUmaVez(admin, session, candidates, "read_at", now);
 }
 
 async function carimbarUmaVez(

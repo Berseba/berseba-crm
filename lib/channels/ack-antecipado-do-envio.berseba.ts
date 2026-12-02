@@ -7,6 +7,7 @@
 import type { Admin } from "@/lib/waha/ingest";
 import { applyEarlyAck } from "@/lib/waha/early-ack.berseba";
 
+/** True when an ack moved the row, so the caller re-reads it before answering. */
 export async function aplicarAckAntecipadoDoEnvio(
   admin: () => Admin,
   args: {
@@ -16,7 +17,12 @@ export async function aplicarAckAntecipadoDoEnvio(
     organizationId: string;
     externalId: string;
   },
-): Promise<void> {
-  if (args.provider !== "waha" || args.isGroup) return;
-  await applyEarlyAck(admin, { id: args.channelSessionId, organization_id: args.organizationId }, args.externalId);
+): Promise<boolean> {
+  if (args.provider !== "waha" || args.isGroup) return false;
+  const ack = await applyEarlyAck(
+    admin,
+    { id: args.channelSessionId, organization_id: args.organizationId },
+    args.externalId,
+  );
+  return ack !== null;
 }
