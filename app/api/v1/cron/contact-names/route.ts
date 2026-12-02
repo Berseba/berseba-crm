@@ -22,10 +22,9 @@
  * ficha) e contato marcado como pessoal (o que é do dono do número não entra
  * no CRM).
  *
- * Sessão sem o acervo ligado também é consultada: a chave `guardar_historico`
- * pode faltar no `metadata` de uma sessão com o store ligado por fora
- * (ver `OpcoesDeAcervo` no cliente do canal). Sem store, o canal recusa e o
- * contato é só carimbado.
+ * Sessão sem o acervo ligado (`guardar_historico` ausente ou falso) não é
+ * consultada: o canal recusa a pergunta sem store, então o contato é só
+ * carimbado, sem chamada (a decisão fica no adaptador, por `acervoLigado`).
  *
  * Auth: Bearer INTERNAL_SECRET (fail-closed), igual aos demais crons.
  */
@@ -43,6 +42,7 @@ import {
   type ChannelProvider,
   type ChannelSessionRef,
 } from "@/lib/channels";
+import { lerGuardarHistorico } from "@/lib/channels/acervo-do-historico";
 import { patchDoNome, REVISITA_NOME_MS } from "@/lib/contacts/nome-da-agenda";
 import { logger } from "@/lib/logger";
 import { STATUS_OPERANTE, ehOperante, statusDaOrgEmbutida } from "@/lib/organizacao/operante";
@@ -145,7 +145,7 @@ async function handle(req: NextRequest): Promise<Response> {
 
     const { data: conversa } = await admin
       .from("conversations")
-      .select(`channel_sessions:channel_session_id (${CHANNEL_SESSION_REF_COLUMNS}, status, archived_at)`)
+      .select(`channel_sessions:channel_session_id (${CHANNEL_SESSION_REF_COLUMNS}, metadata, status, archived_at)`)
       .eq("organization_id", c.organization_id)
       .eq("contact_id", c.id)
       .order("last_message_at", { ascending: false, nullsFirst: false })
@@ -153,7 +153,7 @@ async function handle(req: NextRequest): Promise<Response> {
       .maybeSingle();
 
     const sessaoDaConversa = (conversa as { channel_sessions?: unknown } | null)?.channel_sessions as
-      | (ChannelSessionRef & { status: string | null; archived_at: string | null })
+      | (ChannelSessionRef & { status: string | null; archived_at: string | null; metadata?: unknown })
       | null
       | undefined;
 
@@ -176,6 +176,8 @@ async function handle(req: NextRequest): Promise<Response> {
         sessionRef,
         phone: c.phone_number,
         lid: lidDe(c),
+        // Berseba: sem o acervo o canal recusa a pergunta (400 no log dele a cada contato).
+        acervoLigado: lerGuardarHistorico(s.metadata),
       });
     } catch (err) {
       logger.warn("[contact-names] lookup falhou", {

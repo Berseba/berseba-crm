@@ -473,6 +473,8 @@ export interface ChannelAdapter {
       sessionRef: string;
       phone: string | null;
       lid: string | null;
+      /** `false` = a conexão não guarda o acervo e o canal não tem agenda a consultar: nem pergunta. Ausente = pergunta. */
+      acervoLigado?: boolean;
     },
   ): Promise<{ agenda: string | null; perfil: string | null } | null>;
 
