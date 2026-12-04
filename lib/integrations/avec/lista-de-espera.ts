@@ -33,6 +33,9 @@ const DATA = /^\d{4}-\d{2}-\d{2}$/;
 /** How far ahead an entry may ask: the salon's agenda opens about three months ahead. */
 export const MAX_DIAS_A_FRENTE = 120;
 
+/** The maximum number of calendar days the avec API accepts per availability request. */
+export const MAX_DIAS_POR_CONSULTA = 14;
+
 /** The request of an entry. Same vocabulary as `avec_free_slots`. */
 export const pedidoDaEsperaSchema = z.strictObject({
   /** `servico` of `avec_find_services`. */
@@ -115,7 +118,7 @@ export function somarDias(data: string, dias: number): string {
 export function janelaDeBusca(
   inscricao: Pick<InscricaoAvec, "dataDe" | "dataAte" | "substituiData">,
   hoje: string,
-  maxDias = 14,
+  maxDias = MAX_DIAS_POR_CONSULTA,
 ): { de: string; ate: string } | null {
   const de = inscricao.dataDe > hoje ? inscricao.dataDe : hoje;
   let ate = inscricao.dataAte;
@@ -141,7 +144,7 @@ export function motivoParaNaoServir(
   agora: Date,
   config: ConfigDaListaDeEspera,
 ): MotivoSemVaga | null {
-  const janela = janelaDeBusca(inscricao, hojeNoSalao(agora), MAX_DIAS_A_FRENTE);
+  const janela = janelaDeBusca(inscricao, hojeNoSalao(agora), MAX_DIAS_A_FRENTE + 1);
   if (!janela || opcao.data < janela.de || opcao.data > janela.ate) return "fora_das_datas";
   const inicio = toMinutes(opcao.inicio);
   if (inscricao.depoisDe && inicio < toMinutes(inscricao.depoisDe)) return "fora_do_horario";

@@ -13,6 +13,7 @@ import {
   hojeNoSalao,
   janelaDeBusca,
   MAX_DIAS_A_FRENTE,
+  MAX_DIAS_POR_CONSULTA,
   ocupacaoDa,
   ordenarFilaAvec,
   prazoDaOfertaAvec,
@@ -117,13 +118,13 @@ export async function procurarVagas(
 
   async function buscarPrimeiraVaga(inscricao: InscricaoAvec, janela: { de: string; ate: string }) {
     for (let de = janela.de; de <= janela.ate; ) {
-      const periodo = janelaDeBusca(inscricao, de);
-      if (!periodo) return null;
-      const lista = await buscar(inscricao.pedido, periodo.de, periodo.ate);
+      const limite = somarDias(de, MAX_DIAS_POR_CONSULTA - 1);
+      const ate = limite < janela.ate ? limite : janela.ate;
+      const lista = await buscar(inscricao.pedido, de, ate);
       if (lista === null) return null;
       const vaga = vagaParaInscricao(inscricao, lista, ocupadas, agora, config);
       if (vaga) return vaga;
-      de = somarDias(periodo.ate, 1);
+      de = somarDias(ate, 1);
     }
     return null;
   }
@@ -133,7 +134,7 @@ export async function procurarVagas(
   for (const inscricao of fila) {
     if (avaliadas >= TETO_DA_RODADA) break;
     if (comOferta.has(inscricao.contactId)) continue;
-    const janela = janelaDeBusca(inscricao, hoje, MAX_DIAS_A_FRENTE);
+    const janela = janelaDeBusca(inscricao, hoje, MAX_DIAS_A_FRENTE + 1);
     if (!janela) continue;
     avaliadas += 1;
     const vaga = await buscarPrimeiraVaga(inscricao, janela);

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ConfigDaListaDeEspera } from "@/lib/agenda/lista-de-espera";
 
-import { chaveDaVaga, type InscricaoAvec, type Ocupacao } from "./lista-de-espera";
+import { chaveDaVaga, hojeNoSalao, MAX_DIAS_A_FRENTE, somarDias, type InscricaoAvec, type Ocupacao } from "./lista-de-espera";
 import {
   procurarVagas,
   rodadaDaEspera,
@@ -159,6 +159,18 @@ describe("procurarVagas", () => {
       expect(linhas[0]!.oferta?.data).toBe("2026-12-29");
     },
   );
+
+  it("includes the last day that the waitlist lets the operator request", async () => {
+    const today = hojeNoSalao(agora);
+    const lastDay = somarDias(today, MAX_DIAS_A_FRENTE);
+    const linhas = [entrada("a", 1, { dataDe: today, dataAte: lastDay })];
+    const { portas } = montar(linhas, [opcao(lastDay, "15:00", "16:00")]);
+
+    const resultado = await procurarVagas(portas, ORG, config, agora);
+
+    expect(resultado.ofertadas).toBe(1);
+    expect(linhas[0]!.oferta?.data).toBe(lastDay);
+  });
 
   it("gives two different slots to two people in the same round", async () => {
     const linhas = [entrada("a", 1), entrada("b", 2)];
