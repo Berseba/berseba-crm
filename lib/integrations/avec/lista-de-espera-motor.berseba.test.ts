@@ -139,6 +139,27 @@ describe("procurarVagas", () => {
     expect(enviados[0]!.texto).toContain("Escova com Mayara.");
   });
 
+  it.each(["manual", "automatic"] as const)(
+    "offers a later slot across avec's 14-day windows in a %s search",
+    async (mode) => {
+      const linhas = [entrada("a", 1, { dataAte: "2027-01-15", depoisDe: "14:00" })];
+      const buscas: string[] = [];
+      const { portas, enviados } = montar(linhas, [
+        opcao("2026-12-16", "09:00", "10:00"),
+        opcao("2026-12-29", "15:00", "16:00"),
+      ], { buscas });
+
+      const resultado = mode === "manual"
+        ? await procurarVagas(portas, ORG, config, agora, { soInscricao: "a" })
+        : await rodadaDaEspera(portas, ORG, config, agora);
+
+      expect(resultado.ofertadas).toBe(1);
+      expect(buscas).toEqual(["escova:2026-12-15:2026-12-28", "escova:2026-12-29:2027-01-11"]);
+      expect(enviados).toHaveLength(1);
+      expect(linhas[0]!.oferta?.data).toBe("2026-12-29");
+    },
+  );
+
   it("gives two different slots to two people in the same round", async () => {
     const linhas = [entrada("a", 1), entrada("b", 2)];
     const { portas, enviados } = montar(linhas, [
