@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ConfigDaListaDeEspera } from "@/lib/agenda/lista-de-espera";
 
-import { chaveDaVaga, type InscricaoAvec, type Ocupacao } from "./lista-de-espera";
+import { chaveDaVaga, hojeNoSalao, MAX_DIAS_A_FRENTE, somarDias, type InscricaoAvec, type Ocupacao } from "./lista-de-espera";
 import {
   procurarVagas,
   rodadaDaEspera,
@@ -137,6 +137,39 @@ describe("procurarVagas", () => {
     const { portas, enviados } = montar(linhas, [opcao("2026-12-16", "15:00", "16:00")]);
     await procurarVagas(portas, ORG, config, agora);
     expect(enviados[0]!.texto).toContain("Escova com Mayara.");
+  });
+
+  it.each(["manual", "automatic"] as const)(
+    "offers a later slot across avec's 14-day windows in a %s search",
+    async (mode) => {
+      const linhas = [entrada("a", 1, { dataAte: "2027-01-15", depoisDe: "14:00" })];
+      const buscas: string[] = [];
+      const { portas, enviados } = montar(linhas, [
+        opcao("2026-12-16", "09:00", "10:00"),
+        opcao("2026-12-29", "15:00", "16:00"),
+      ], { buscas });
+
+      const resultado = mode === "manual"
+        ? await procurarVagas(portas, ORG, config, agora, { soInscricao: "a" })
+        : await rodadaDaEspera(portas, ORG, config, agora);
+
+      expect(resultado.ofertadas).toBe(1);
+      expect(buscas).toEqual(["escova:2026-12-15:2026-12-28", "escova:2026-12-29:2027-01-11"]);
+      expect(enviados).toHaveLength(1);
+      expect(linhas[0]!.oferta?.data).toBe("2026-12-29");
+    },
+  );
+
+  it("includes the last day that the waitlist lets the operator request", async () => {
+    const today = hojeNoSalao(agora);
+    const lastDay = somarDias(today, MAX_DIAS_A_FRENTE);
+    const linhas = [entrada("a", 1, { dataDe: today, dataAte: lastDay })];
+    const { portas } = montar(linhas, [opcao(lastDay, "15:00", "16:00")]);
+
+    const resultado = await procurarVagas(portas, ORG, config, agora);
+
+    expect(resultado.ofertadas).toBe(1);
+    expect(linhas[0]!.oferta?.data).toBe(lastDay);
   });
 
   it("gives two different slots to two people in the same round", async () => {
