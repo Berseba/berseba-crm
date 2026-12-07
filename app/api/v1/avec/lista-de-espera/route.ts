@@ -81,18 +81,21 @@ export async function GET(): Promise<Response> {
         .eq("organization_id", org)
         .in("id", ids)
     : { data: [] };
-  const nomes = new Map(
-    ((contatos ?? []) as Array<ContatoNomeavel & { id: string }>).map((c) => [c.id, nomeDoContato(c)]),
+  const contatosPorId = new Map(
+    ((contatos ?? []) as Array<ContatoNomeavel & { id: string }>).map((c) => [c.id, c]),
   );
-  const comNome = (l: Record<string, unknown>) => ({ ...l, contato: nomes.get(String(l.contact_id)) ?? null });
+  const comContato = (linha: Record<string, unknown>) => {
+    const contato = contatosPorId.get(String(linha.contact_id));
+    return { ...linha, contato: nomeDoContato(contato), telefone: contato?.phone_number ?? null };
+  };
 
   const settings = organizacao?.settings as Record<string, unknown> | null;
   const config = configDaListaDeEsperaSchema.safeParse(settings?.lista_de_espera);
   return ok(
     {
       config: config.success ? config.data : null,
-      fila: (vivas ?? []).map(comNome),
-      encerradas: (encerradas ?? []).map(comNome),
+      fila: (vivas ?? []).map(comContato),
+      encerradas: (encerradas ?? []).map(comContato),
       servicos: salao.ofertas.map((o) => ({
         id: o.id,
         nome: o.rotulo,

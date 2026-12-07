@@ -27,6 +27,7 @@ beforeEach(() => {
           id: "entry-1",
           contact_id: "contact-1",
           contato: "Test Client",
+          telefone: "+12025550118",
           pedido: { servico: "escova", comprimento: "medio", profissional: null },
           data_de: "2026-12-15",
           data_ate: "2027-01-15",
@@ -48,7 +49,7 @@ it("opens the existing CRM profile for the client in the waitlist", async () => 
     </QueryClientProvider>,
   );
 
-  expect(await screen.findByRole("link", { name: "Test Client" })).toHaveAttribute(
+  expect(await screen.findByRole("link", { name: /Test Client.*2025550118.*Ficha do contato/ })).toHaveAttribute(
     "href",
     "/app/contacts/contact-1",
   );

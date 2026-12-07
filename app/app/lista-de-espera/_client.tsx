@@ -17,6 +17,7 @@ import { Switch } from "@/components/ui/switch";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
+import { phoneForDisplay } from "@/lib/channels/phone-variants";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 
 type Config = {
@@ -32,6 +33,7 @@ type Inscricao = {
   id: string;
   contact_id: string;
   contato: string | null;
+  telefone: string | null;
   pedido: { servico: string; comprimento: string | null; profissional: string | null };
   data_de: string;
   data_ate: string;
@@ -334,11 +336,11 @@ function Linha({
       <div className="min-w-0">
         <p className="truncate text-sm font-medium">
           {posicao !== null ? `${posicao}. ` : ""}
-          {inscricao.contato ? (
-            <Link href={`/app/contacts/${inscricao.contact_id}`} className="underline underline-offset-2">
-              {inscricao.contato}
-            </Link>
-          ) : t("Cliente")}
+          <Link href={`/app/contacts/${inscricao.contact_id}`} className="underline underline-offset-2">
+            {inscricao.contato || t("Cliente")}
+            {inscricao.telefone ? ` · ${phoneForDisplay(inscricao.telefone)}` : ""}
+            <span className="ml-2 text-xs">{t("Ficha do contato")}</span>
+          </Link>
           {inscricao.created_by_kind === "ai" ? <span className="ml-2 text-xs text-text-muted">{t("pela Maya")}</span> : null}
         </p>
         <p className="text-sm text-text-muted">
