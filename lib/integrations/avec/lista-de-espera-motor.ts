@@ -12,9 +12,12 @@ import {
   chaveDaVaga,
   hojeNoSalao,
   janelaDeBusca,
+  MAX_DIAS_A_FRENTE,
+  MAX_DIAS_POR_CONSULTA,
   ocupacaoDa,
   ordenarFilaAvec,
   prazoDaOfertaAvec,
+  somarDias,
   textoDaOfertaAvec,
   vagaParaInscricao,
   type InscricaoAvec,
@@ -113,17 +116,28 @@ export async function procurarVagas(
     return cache.get(chave)!;
   };
 
+  async function buscarPrimeiraVaga(inscricao: InscricaoAvec, janela: { de: string; ate: string }) {
+    for (let de = janela.de; de <= janela.ate; ) {
+      const limite = somarDias(de, MAX_DIAS_POR_CONSULTA - 1);
+      const ate = limite < janela.ate ? limite : janela.ate;
+      const lista = await buscar(inscricao.pedido, de, ate);
+      if (lista === null) return null;
+      const vaga = vagaParaInscricao(inscricao, lista, ocupadas, agora, config);
+      if (vaga) return vaga;
+      de = somarDias(ate, 1);
+    }
+    return null;
+  }
+
   let avaliadas = 0;
   let ofertadas = 0;
   for (const inscricao of fila) {
     if (avaliadas >= TETO_DA_RODADA) break;
     if (comOferta.has(inscricao.contactId)) continue;
-    const janela = janelaDeBusca(inscricao, hoje);
+    const janela = janelaDeBusca(inscricao, hoje, MAX_DIAS_A_FRENTE + 1);
     if (!janela) continue;
     avaliadas += 1;
-    const lista = await buscar(inscricao.pedido, janela.de, janela.ate);
-    if (!lista?.length) continue;
-    const vaga = vagaParaInscricao(inscricao, lista, ocupadas, agora, config);
+    const vaga = await buscarPrimeiraVaga(inscricao, janela);
     if (!vaga) continue;
     const expiraEm = prazoDaOfertaAvec(vaga, agora, config);
     if (!expiraEm) continue;

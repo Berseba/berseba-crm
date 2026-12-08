@@ -4,8 +4,10 @@
  * queue in calling order, and a new entry. Same building blocks as upstream's waitlist screen
  * (`app/app/agenda/lista-de-espera/_client.tsx`).
  */
+import Link from "next/link";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
@@ -15,6 +17,7 @@ import { Switch } from "@/components/ui/switch";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
+import { phoneForDisplay } from "@/lib/channels/phone-variants";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 
 type Config = {
@@ -28,7 +31,9 @@ type Oferta = { data: string; inicio: string; profissional_nome: string | null }
 
 type Inscricao = {
   id: string;
+  contact_id: string;
   contato: string | null;
+  telefone: string | null;
   pedido: { servico: string; comprimento: string | null; profissional: string | null };
   data_de: string;
   data_ate: string;
@@ -281,12 +286,14 @@ function Linha({
   posicao,
   estado,
   podeOperar,
+  procurando = false,
   agir,
 }: {
   inscricao: Inscricao;
   posicao: number | null;
   estado: Estado;
   podeOperar: boolean;
+  procurando?: boolean;
   agir?: (acao: "subir" | "descer" | "remover" | "procurar") => void;
 }) {
   const t = useT();
@@ -329,7 +336,11 @@ function Linha({
       <div className="min-w-0">
         <p className="truncate text-sm font-medium">
           {posicao !== null ? `${posicao}. ` : ""}
-          {inscricao.contato ?? t("Cliente")}
+          <Link href={`/app/contacts/${inscricao.contact_id}`} className="underline underline-offset-2">
+            {inscricao.contato || t("Cliente")}
+            {inscricao.telefone ? ` · ${phoneForDisplay(inscricao.telefone)}` : ""}
+            <span className="ml-2 text-xs">{t("Ficha do contato")}</span>
+          </Link>
           {inscricao.created_by_kind === "ai" ? <span className="ml-2 text-xs text-text-muted">{t("pela Maya")}</span> : null}
         </p>
         <p className="text-sm text-text-muted">
@@ -348,8 +359,14 @@ function Linha({
             ↓
           </Button>
           {inscricao.status === "waiting" ? (
-            <Button size="sm" variant="outline" onClick={() => agir("procurar")}>
-              {t("Procurar vaga agora")}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={procurando}
+              aria-busy={procurando}
+              onClick={() => agir("procurar")}
+            >
+              {procurando ? t("Procurando…") : t("Procurar vaga agora")}
             </Button>
           ) : null}
           <Button size="sm" variant="ghost" onClick={() => agir("remover")}>
@@ -374,8 +391,18 @@ export function ListaDeEsperaDoSalao({ podeConfigurar, podeOperar }: { podeConfi
 
   const agir = useMutation({
     mutationFn: ({ id, acao }: { id: string; acao: "subir" | "descer" | "remover" | "procurar" }) =>
-      apiClient.patch(`/api/v1/avec/lista-de-espera/${id}`, { acao }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: CHAVE }),
+      apiClient.patch<{ data: { ofertadas?: number } }>(
+        `/api/v1/avec/lista-de-espera/${id}`,
+        { acao },
+        // Searching may wait for the avec session to sign in again.
+        acao === "procurar" ? { timeoutMs: 120_000 } : undefined,
+      ),
+    onSuccess: ({ data }, { acao }) => {
+      void qc.invalidateQueries({ queryKey: CHAVE });
+      if (acao !== "procurar") return;
+      if (data.ofertadas) toast.success(t("Oferta enviada"));
+      else toast.info(t("Nenhuma oferta foi enviada nesta busca."));
+    },
     onError: (erro) => showApiError(erro),
   });
 
@@ -402,6 +429,7 @@ export function ListaDeEsperaDoSalao({ podeConfigurar, podeOperar }: { podeConfi
                 posicao={i + 1}
                 estado={data}
                 podeOperar={podeOperar}
+                procurando={agir.isPending && agir.variables.acao === "procurar" && agir.variables.id === inscricao.id}
                 agir={(acao) => agir.mutate({ id: inscricao.id, acao })}
               />
             ))}
