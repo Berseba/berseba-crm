@@ -40,6 +40,7 @@ function inscricao(over: Partial<InscricaoAvec> = {}): InscricaoAvec {
     dataAte: "2026-12-20",
     depoisDe: null,
     ate: null,
+    prontaAte: null,
     substituiData: null,
     ordem: 1,
     createdAt: new Date("2026-12-01T12:00:00Z"),
@@ -91,6 +92,12 @@ describe("motivoParaNaoServir", () => {
     expect(motivoParaNaoServir(e, opcao("2026-12-16", "15:00", "16:00"), [], agora, config)).toBeNull();
   });
 
+  it("refuses a visit whose last step ends after the time she must be ready", () => {
+    const e = inscricao({ prontaAte: "12:00" });
+    expect(motivoParaNaoServir(e, opcao("2026-12-16", "11:00", "13:00"), [], agora, config)).toBe("termina_tarde");
+    expect(motivoParaNaoServir(e, opcao("2026-12-16", "10:00", "12:00"), [], agora, config)).toBeNull();
+  });
+
   it("refuses a slot outside the dates", () => {
     expect(motivoParaNaoServir(inscricao(), opcao("2026-12-21", "15:00", "16:00"), [], agora, config)).toBe(
       "fora_das_datas",
@@ -107,6 +114,15 @@ describe("motivoParaNaoServir", () => {
   it("never offers again the slot she refused", () => {
     const o = opcao("2026-12-16", "15:00", "16:00");
     expect(motivoParaNaoServir(inscricao({ recusadas: [chaveDaVaga(o)] }), o, [], agora, config)).toBe("ja_recusada");
+    // She asked for no one: the refused day and time stay refused with anyone else.
+    const outra = opcao(o.data, o.inicio, o.fim, "julia");
+    expect(motivoParaNaoServir(inscricao({ recusadas: [chaveDaVaga(o)] }), outra, [], agora, config)).toBe("ja_recusada");
+    // She asked for one: only that professional's refused slot is out.
+    const comElas = inscricao({
+      pedido: { servico: "escova", comprimento: "medio", profissional: "julia" },
+      recusadas: [chaveDaVaga(o)],
+    });
+    expect(motivoParaNaoServir(comElas, outra, [], agora, config)).toBeNull();
   });
 
   it("skips a slot held for someone else, including the helper's time", () => {

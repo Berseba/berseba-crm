@@ -87,3 +87,78 @@ it.each([
     expect(await screen.findByRole("button", { name: "Procurar vaga agora" })).toBeEnabled();
   },
 );
+
+it("shows the time she must be ready and the slots she refused or let pass", async () => {
+  get.mockResolvedValue({
+    data: {
+      config: { ativa: true },
+      fila: [
+        {
+          id: "entry-2",
+          contact_id: "contact-2",
+          contato: "Test Client",
+          telefone: null,
+          pedido: { servico: "coloracao", comprimento: "medio", profissional: null, pronta_ate: "12:00" },
+          data_de: "2026-12-12",
+          data_ate: "2026-12-12",
+          depois_de: null,
+          ate: null,
+          status: "waiting",
+          recusadas: ["2026-12-12|11:00|444091", "2026-12-12|09:00|777"],
+        },
+      ],
+      encerradas: [],
+      servicos: [],
+      profissionais: { "444091": "Julia" },
+    },
+  });
+  const queryClient = new QueryClient();
+  render(
+    <QueryClientProvider client={queryClient}>
+      <ListaDeEsperaDoSalao podeConfigurar={false} podeOperar={false} />
+    </QueryClientProvider>,
+  );
+
+  expect(await screen.findByText(/pronta até 12:00/)).toBeInTheDocument();
+  expect(screen.getByText("Já recusou ou deixou passar: 12/12 11:00 · Julia, 12/12 09:00")).toBeInTheDocument();
+  expect(screen.getByText("Aguardando")).toBeInTheDocument();
+});
+
+it("sends the time she must be ready with a new entry", async () => {
+  get.mockImplementation(async (url: string) =>
+    url.startsWith("/api/v1/contacts")
+      ? { data: [{ id: "contact-9", name: "Nova", display_name: null, phone_number: null }] }
+      : {
+          data: {
+            config: { ativa: true },
+            fila: [],
+            encerradas: [],
+            servicos: [{ id: "escova", nome: "Escova", precisa_comprimento: false, profissionais: [] }],
+            profissionais: {},
+          },
+        },
+  );
+  const post = vi.fn().mockResolvedValue({ data: { id: "nova" } });
+  const { apiClient } = await import("@/lib/api/client");
+  Object.assign(apiClient, { post });
+  const queryClient = new QueryClient();
+  render(
+    <QueryClientProvider client={queryClient}>
+      <ListaDeEsperaDoSalao podeConfigurar={false} podeOperar />
+    </QueryClientProvider>,
+  );
+
+  await userEvent.type(await screen.findByLabelText("Cliente"), "No");
+  await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Cliente" }), "contact-9");
+  await userEvent.selectOptions(screen.getByLabelText("Serviço"), "escova");
+  await userEvent.type(screen.getByLabelText("A partir do dia"), "2026-12-12");
+  await userEvent.type(screen.getByLabelText("Pronta até"), "12:00");
+  await userEvent.click(screen.getByRole("button", { name: "Adicionar" }));
+
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith(
+      "/api/v1/avec/lista-de-espera",
+      expect.objectContaining({ servico: "escova", data_de: "2026-12-12", pronta_ate: "12:00" }),
+    ),
+  );
+});

@@ -27,7 +27,7 @@ export const dynamic = "force-dynamic";
 const RECURSO = "avec_waitlist";
 
 const COLUNAS =
-  "id, contact_id, pedido, data_de, data_ate, depois_de, ate, substitui_data, ordem, status, oferta, oferta_expira_em, observacoes, created_by_kind, created_at, encerrada_em, resultado";
+  "id, contact_id, pedido, data_de, data_ate, depois_de, ate, substitui_data, ordem, status, oferta, oferta_expira_em, recusadas, observacoes, created_by_kind, created_at, encerrada_em, resultado";
 
 const inscreverSchema = z.strictObject({
   contact_id: z.uuid(),
@@ -38,6 +38,7 @@ const inscreverSchema = z.strictObject({
   data_ate: dataSchema,
   depois_de: horaSchema.nullish(),
   ate: horaSchema.nullish(),
+  pronta_ate: horaSchema.nullish(),
   substitui_data: dataSchema.nullish(),
   observacoes: z.string().trim().max(500).nullish(),
 });
@@ -174,7 +175,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       requestId,
     });
   }
-  if (p.depois_de && p.ate && p.ate < p.depois_de) {
+  if ((p.depois_de && p.ate && p.ate < p.depois_de) || (p.depois_de && p.pronta_ate && p.pronta_ate <= p.depois_de)) {
     return fail("validation_failed", "A faixa de horário está invertida.", 422, { requestId });
   }
   const conferido = conferirPedido(salao, {
@@ -211,6 +212,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         servico: p.servico,
         comprimento: conferido.comprimento,
         profissional: p.profissional && conferido.principais.length === 1 ? conferido.principais[0] : null,
+        pronta_ate: p.pronta_ate ?? null,
       },
       data_de: p.data_de,
       data_ate: p.data_ate,

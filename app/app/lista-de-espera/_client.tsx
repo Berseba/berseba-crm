@@ -34,7 +34,7 @@ type Inscricao = {
   contact_id: string;
   contato: string | null;
   telefone: string | null;
-  pedido: { servico: string; comprimento: string | null; profissional: string | null };
+  pedido: { servico: string; comprimento: string | null; profissional: string | null; pronta_ate?: string | null };
   data_de: string;
   data_ate: string;
   depois_de: string | null;
@@ -43,6 +43,8 @@ type Inscricao = {
   status: "waiting" | "offered" | "booked" | "cancelled" | "expired";
   oferta: Oferta;
   oferta_expira_em: string | null;
+  /** `day|start|professional` of each slot she refused or let expire, oldest first. */
+  recusadas?: string[] | null;
   observacoes: string | null;
   created_by_kind: "user" | "ai";
   resultado: { data?: string; inicio?: string } | null;
@@ -69,6 +71,12 @@ const CHAVE = ["avec", "lista-de-espera"];
 const SELECT = "min-h-11 w-full rounded-md border border-border bg-background px-2 text-sm";
 
 const dataBr = (d: string | null | undefined) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : "");
+/** `2026-12-12|11:00|444091` → `12/12 11:00 · Mayara`. */
+const vagaRecusada = (chave: string, profissionais: Record<string, string>) => {
+  const [data, inicio, profissional] = chave.split("|");
+  const nome = profissional ? (profissionais[profissional] ?? null) : null;
+  return [`${dataBr(data)} ${inicio ?? ""}`.trim(), nome].filter(Boolean).join(" · ");
+};
 const horaDe = (iso: string, tag: string) =>
   new Date(iso).toLocaleTimeString(tag, { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
 
@@ -136,6 +144,7 @@ function NovaInscricao({ servicos }: { servicos: Servico[] }) {
   const [dataAte, setDataAte] = useState("");
   const [depoisDe, setDepoisDe] = useState("");
   const [ate, setAte] = useState("");
+  const [prontaAte, setProntaAte] = useState("");
   const [substitui, setSubstitui] = useState("");
   const [observacoes, setObservacoes] = useState("");
   const servico = servicos.find((s) => s.id === servicoId);
@@ -158,6 +167,7 @@ function NovaInscricao({ servicos }: { servicos: Servico[] }) {
         data_ate: dataAte || dataDe,
         depois_de: depoisDe || null,
         ate: ate || null,
+        pronta_ate: prontaAte || null,
         substitui_data: substitui || null,
         observacoes: observacoes || null,
       }),
@@ -171,6 +181,7 @@ function NovaInscricao({ servicos }: { servicos: Servico[] }) {
       setDataAte("");
       setDepoisDe("");
       setAte("");
+      setProntaAte("");
       setSubstitui("");
       setObservacoes("");
       void qc.invalidateQueries({ queryKey: CHAVE });
@@ -266,6 +277,10 @@ function NovaInscricao({ servicos }: { servicos: Servico[] }) {
           <Input id="espera_ate" type="time" value={ate} onChange={(e) => setAte(e.target.value)} />
         </div>
         <div className="space-y-1">
+          <Label htmlFor="espera_pronta_ate">{t("Pronta até")}</Label>
+          <Input id="espera_pronta_ate" type="time" value={prontaAte} onChange={(e) => setProntaAte(e.target.value)} />
+        </div>
+        <div className="space-y-1">
           <Label htmlFor="espera_substitui">{t("Já tem horário no dia (para adiantar)")}</Label>
           <Input id="espera_substitui" type="date" value={substitui} onChange={(e) => setSubstitui(e.target.value)} />
         </div>
@@ -310,10 +325,12 @@ function Linha({
     inscricao.depois_de || inscricao.ate
       ? `${inscricao.depois_de?.slice(0, 5) ?? ""}–${inscricao.ate?.slice(0, 5) ?? ""}`
       : t("qualquer hora");
+  const prontaAte = inscricao.pedido.pronta_ate?.slice(0, 5) ?? null;
+  const recusadas = (inscricao.recusadas ?? []).map((chave) => vagaRecusada(chave, estado.profissionais));
   const situacao = (() => {
     switch (inscricao.status) {
       case "offered":
-        return `${t("Oferta enviada")}: ${dataBr(inscricao.oferta?.data)} ${inscricao.oferta?.inicio ?? ""} · ${t("até")} ${inscricao.oferta_expira_em ? horaDe(inscricao.oferta_expira_em, tagDoIdioma) : ""}`;
+        return `${t("Oferta enviada")}: ${dataBr(inscricao.oferta?.data)} ${inscricao.oferta?.inicio ?? ""}${inscricao.oferta?.profissional_nome ? ` · ${inscricao.oferta.profissional_nome}` : ""} · ${t("até")} ${inscricao.oferta_expira_em ? horaDe(inscricao.oferta_expira_em, tagDoIdioma) : ""}`;
       case "booked":
         return `${t("Encaixada")} ${dataBr(inscricao.resultado?.data)} ${inscricao.resultado?.inicio ?? ""}`;
       case "cancelled":
@@ -345,9 +362,15 @@ function Linha({
         </p>
         <p className="text-sm text-text-muted">
           {servico} · {profissional} · {dias} · {horario}
+          {prontaAte ? ` · ${t("pronta até")} ${prontaAte}` : ""}
           {inscricao.substitui_data ? ` · ${t("adiantar o de")} ${dataBr(inscricao.substitui_data)}` : ""}
         </p>
         {inscricao.observacoes ? <p className="text-xs text-text-muted">{inscricao.observacoes}</p> : null}
+        {recusadas.length > 0 ? (
+          <p className="text-xs text-text-muted">
+            {t("Já recusou ou deixou passar")}: {recusadas.join(", ")}
+          </p>
+        ) : null}
         <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-medium ${cor}`}>{situacao}</span>
       </div>
       {podeOperar && agir ? (

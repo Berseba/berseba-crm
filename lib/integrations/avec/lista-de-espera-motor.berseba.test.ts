@@ -40,6 +40,7 @@ function entrada(id: string, ordem: number, over: Partial<InscricaoAvec> = {}): 
     dataAte: "2026-12-20",
     depoisDe: null,
     ate: null,
+    prontaAte: null,
     substituiData: null,
     ordem,
     createdAt: new Date("2026-12-01T12:00:00Z"),
@@ -261,5 +262,45 @@ describe("rodadaDaEspera", () => {
     const a = linhas.find((l) => l.id === "a")!;
     expect(a.status).toBe("waiting");
     expect(a.recusadas).toEqual([chaveDaVaga(vaga)]);
+  });
+});
+
+describe("a refusal and a time to be ready (salon, 2026-12-11)", () => {
+  it("after she refuses 11:00, the next offer is not 11:00 again with another professional", async () => {
+    const recusada = opcao("2026-12-16", "11:00", "13:00", "mayara");
+    const linhas = [entrada("a", 1)];
+    const { portas, enviados } = montar(linhas, [
+      recusada,
+      opcao("2026-12-16", "11:00", "13:00", "julia"),
+      opcao("2026-12-16", "15:00", "17:00", "julia"),
+    ]);
+    await procurarVagas(portas, ORG, config, agora);
+    expect(linhas[0]!.chave).toBe(chaveDaVaga(recusada));
+
+    // She says no (`avec_waitlist` recusar): the slot goes back with its key remembered.
+    await portas.repo.voltarParaFila(ORG, "a", linhas[0]!.chave, agora);
+    await procurarVagas(portas, ORG, config, new Date(agora.getTime() + 2 * 60_000));
+
+    expect(enviados).toHaveLength(2);
+    expect(linhas[0]!.oferta).toMatchObject({ data: "2026-12-16", inicio: "15:00", profissional: "julia" });
+  });
+
+  it("never offers a visit that ends after the time she must be ready", async () => {
+    // "Tenho confraternização às 12h": a colour with blow-dry at 11:00 ends at 13:00.
+    const linhas = [entrada("a", 1, { prontaAte: "12:00" })];
+    const { portas, enviados } = montar(linhas, [
+      opcao("2026-12-16", "11:00", "13:00"),
+      opcao("2026-12-17", "09:00", "11:30"),
+    ]);
+    await procurarVagas(portas, ORG, config, agora);
+    expect(enviados).toHaveLength(1);
+    expect(linhas[0]!.oferta).toMatchObject({ data: "2026-12-17", inicio: "09:00", fim: "11:30" });
+  });
+
+  it("a visit that ends exactly at the time she must be ready serves her", async () => {
+    const linhas = [entrada("a", 1, { prontaAte: "12:00" })];
+    const { portas } = montar(linhas, [opcao("2026-12-16", "10:00", "12:00")]);
+    const r = await procurarVagas(portas, ORG, config, agora);
+    expect(r.ofertadas).toBe(1);
   });
 });
