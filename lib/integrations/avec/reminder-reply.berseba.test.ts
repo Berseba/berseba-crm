@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { OrgNaoOperanteError } from "@/lib/organizacao/operante";
+
 import type { AvecAppointment } from "./client";
 import type { AvecConfig } from "./config";
 import {
@@ -244,6 +246,16 @@ describe("answerReminderReply", () => {
     expect(await answer(ports)).toBe("failed");
     expect(calls.reply).toEqual([]);
     expect(calls.note[0]).toContain("a confirmação no avec falhou");
+  });
+
+  it("a stopped organization (OrgNaoOperanteError) ends the step with no note and no retry", async () => {
+    const { ports, calls } = fakePorts({
+      reply: async () => {
+        throw new OrgNaoOperanteError(ORG, "suspended");
+      },
+    });
+    expect(await answer(ports)).toBe("org_stopped");
+    expect(calls.note).toEqual([]);
   });
 
   it("a reminder already answered is not answered again", async () => {

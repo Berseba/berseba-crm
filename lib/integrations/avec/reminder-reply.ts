@@ -27,6 +27,7 @@
 import type pg from "pg";
 
 import { logger } from "@/lib/logger";
+import { OrgNaoOperanteError } from "@/lib/organizacao/operante";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import {
@@ -250,6 +251,7 @@ export type ReminderReplyOutcome =
   | "already_answered"
   | "confirmed"
   | "no_booking"
+  | "org_stopped"
   | "failed";
 
 const CONFIRMED = /confirmad/i;
@@ -312,6 +314,10 @@ export async function answerReminderReply(
     );
     return "confirmed";
   } catch (err) {
+    // The organization was stopped (suspended, redacted, archived) mid-way: the send path refuses
+    // with a terminal 403. Nothing more is written to it, no note, and nothing is retried; the
+    // drain already drops every event of a stopped organization before this step runs.
+    if (err instanceof OrgNaoOperanteError) return "org_stopped";
     logger.warn("avec reminder reply: confirmation failed", {
       organization_id: input.organizationId,
       reminder_id: reminder.id,
