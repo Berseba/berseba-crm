@@ -17,6 +17,8 @@ import { arquivosDeCodigo, caminhoRelativo } from "./helpers/varrer-codigo";
 const TRATA = "trata";
 
 const CHAMADORES: Record<string, string> = {
+  // Berseba: OrgNaoOperanteError => org_stopped, no note, no retry (lib/integrations/avec/reminder-reply.berseba.test.ts).
+  "lib/integrations/avec/reminder-reply.ts": TRATA,
   "app/api/v1/cron/agenda-reminder/route.ts": TRATA, // tests/unit/lembrete-pula-org-parada.test.ts
   "app/api/v1/cron/task-reminder/route.ts": TRATA, // app/api/v1/cron/task-reminder/route.test.ts (OrgNaoOperanteError no catch do WhatsApp)
   "lib/agenda/encaixe-supabase.ts":

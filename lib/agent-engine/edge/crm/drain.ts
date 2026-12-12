@@ -14,6 +14,8 @@
  *   - eventos 'processing' órfãos (crash do worker) voltam a 'pending' por timeout.
  */
 import { z } from 'zod';
+// Berseba: avec reminder replies in owned conversations (salon Mayara Morales).
+import { onOwnerVeto } from '@/lib/integrations/avec/reminder-reply';
 import type pg from 'pg';
 
 import { loadConversationAgentConfig, type PublishedAgentConfig } from '../../agent/agent-config';
@@ -477,6 +479,15 @@ async function processEvent(
         event_id: event.id,
         conversation_id: p.conversation_id,
         motivo: elegib.motivo,
+      });
+      // Berseba: a plain "yes" to the avec day-before reminder is still confirmed
+      // when a person owns the conversation (no model, owner kept, note left).
+      onOwnerVeto(pool, {
+        organizationId: event.organization_id,
+        conversationId: p.conversation_id,
+        contactId: p.contact_id,
+        inboundMessageId: p.inbound_message_id,
+        veto: elegib.motivo,
       });
       return 'processado';
     }
