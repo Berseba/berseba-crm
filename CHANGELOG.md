@@ -8,6 +8,21 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [2.29.0] — 2026-12-12
+
+### Adicionado
+
+- **Lista de espera do salão respeita a recusa e o horário em que a cliente precisa estar pronta** Quando a cliente recusa ou deixa passar uma vaga e não pediu uma profissional, o mesmo dia e horário não é oferecido de novo com outra profissional.
+  A inscrição aceita "Pronta até": só é oferecida a vaga cujo atendimento inteiro termina até esse horário. O campo aparece na tela da lista e na ferramenta da Maya (`pronta_ate`).
+  Cada linha da lista mostra as vagas que a cliente já recusou ou deixou passar.
+
+### Corrigido
+
+- **Confirmação do lembrete da véspera em conversa com atendente** No salão com agenda no avec, quando a cliente responde só "pode confirmar" ao lembrete da véspera numa conversa que está com uma pessoa da equipe (ou pausada depois de uma passagem), o horário agora é confirmado no avec, ela recebe "Confirmado, [nome]!" e fica uma nota na conversa para quem atende. A conversa continua com a mesma pessoa; qualquer outra resposta segue só para ela. Se não achar o agendamento ou o avec falhar, fica apenas a nota, sem resposta à cliente.
+
+- **Improve finding a slot from the avec waitlist** Manual and automatic waitlist searches check the requested dates in successive periods supported by avec. The manual search shows whether an offer was sent.
+  The client name opens the existing CRM contact profile directly from the waitlist.
+
 ## [2.28.0] — 2026-12-02
 
 ### Adicionado
@@ -9922,7 +9937,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/berseba/berseba-crm/compare/v2.28.0...HEAD
+[Não lançado]: https://github.com/berseba/berseba-crm/compare/v2.29.0...HEAD
+[2.29.0]: https://github.com/berseba/berseba-crm/compare/v2.28.0...v2.29.0
 [2.28.0]: https://github.com/berseba/berseba-crm/compare/v2.27.0...v2.28.0
 [2.27.0]: https://github.com/berseba/berseba-crm/compare/v2.26.0...v2.27.0
 [2.26.0]: https://github.com/berseba/berseba-crm/compare/v2.25.0...v2.26.0
