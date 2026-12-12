@@ -49,6 +49,15 @@ export type PedidoDaEspera = z.infer<typeof pedidoDaEsperaSchema>;
 export const horaSchema = z.string().regex(HHMM, "use HH:MM");
 export const dataSchema = z.string().regex(DATA, "use AAAA-MM-DD");
 
+/**
+ * `avec_waitlist.pedido` as stored: the request plus `pronta_ate`, the time she must be ready by.
+ * It rides in the request's jsonb rather than a column of its own (no migration number is free
+ * below 9016, see BERSEBA.md rule 8); the search arguments stay `PedidoDaEspera`.
+ */
+export const pedidoGuardadoSchema = pedidoDaEsperaSchema.extend({
+  pronta_ate: horaSchema.nullable().default(null),
+});
+
 /** One entry, in the vocabulary of the decision. */
 export interface InscricaoAvec {
   id: string;
@@ -60,6 +69,8 @@ export interface InscricaoAvec {
   /** Earliest and latest START time (`HH:MM`); `null` = any. */
   depoisDe: string | null;
   ate: string | null;
+  /** When she must be ready (`HH:MM`): the visit's last step ends by then. `null` = no limit. */
+  prontaAte: string | null;
   /** The day of the visit she already has and wants to move earlier; `null` = no visit yet. */
   substituiData: string | null;
   /** Smaller first. The team reorders by swapping it. */
@@ -132,9 +143,25 @@ export function janelaDeBusca(
 export type MotivoSemVaga =
   | "fora_das_datas"
   | "fora_do_horario"
+  | "termina_tarde"
   | "ja_recusada"
   | "segurada_para_outra"
   | "perto_demais";
+
+/**
+ * She refused (or let expire) this slot before. When she did not ask for a professional, what she
+ * turned down is the day and the time, so the same start with someone else is refused too: on
+ * 2026-12-11 a client said no to 11:00 and the next round offered her 11:00 with another person.
+ */
+export function jaRecusada(
+  inscricao: Pick<InscricaoAvec, "pedido" | "recusadas">,
+  opcao: Pick<Opcao, "data" | "inicio" | "profissional">,
+): boolean {
+  if (inscricao.recusadas.includes(chaveDaVaga(opcao))) return true;
+  if (inscricao.pedido.profissional) return false;
+  const diaEHora = `${opcao.data}|${opcao.inicio}|`;
+  return inscricao.recusadas.some((chave) => chave.startsWith(diaEHora));
+}
 
 /** Why a visit option does not serve this entry, or `null` when it does. */
 export function motivoParaNaoServir(
@@ -149,7 +176,8 @@ export function motivoParaNaoServir(
   const inicio = toMinutes(opcao.inicio);
   if (inscricao.depoisDe && inicio < toMinutes(inscricao.depoisDe)) return "fora_do_horario";
   if (inscricao.ate && inicio > toMinutes(inscricao.ate)) return "fora_do_horario";
-  if (inscricao.recusadas.includes(chaveDaVaga(opcao))) return "ja_recusada";
+  if (inscricao.prontaAte && toMinutes(opcao.fim) > toMinutes(inscricao.prontaAte)) return "termina_tarde";
+  if (jaRecusada(inscricao, opcao)) return "ja_recusada";
   if (sobrepoe(ocupacaoDa(opcao), seguradas)) return "segurada_para_outra";
   if (!prazoDaOfertaAvec(opcao, agora, config)) return "perto_demais";
   return null;

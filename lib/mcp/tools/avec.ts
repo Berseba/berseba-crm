@@ -1480,6 +1480,7 @@ const waitlistShape = {
   data_ate: date.describe("Último dia (um dia só: igual a data_de)."),
   depois_de: hora.describe('Começar a partir de, ex.: "14:00".'),
   ate: hora.describe('Começar no máximo até, ex.: "11:00".'),
+  pronta_ate: hora.describe("Pronta até (fim do serviço)."),
   substitui_data: date.describe("Se ela quer adiantar um horário que já tem: o dia dele (cancelado no SIM)."),
   observacao: freeText("Algo que a equipe precisa saber."),
   mesmo_assim: z.boolean().optional().describe("Ela recusou as opções de ha_horario."),
@@ -1609,7 +1610,10 @@ async function entrarNaLista(
       mensagem: `confira os dias com a cliente: de hoje (${dataBr(hoje)}) em diante, até ${MAX_DIAS_A_FRENTE} dias.`,
     };
   }
-  if (input.depois_de && input.ate && input.ate < input.depois_de) {
+  if (
+    (input.depois_de && input.ate && input.ate < input.depois_de) ||
+    (input.depois_de && input.pronta_ate && input.pronta_ate <= input.depois_de)
+  ) {
     return { ok: false, handoff: false, mensagem: "a faixa de horário está invertida: confira com a cliente." };
   }
   const pedidoBruto: PedidoDaTool = {
@@ -1649,6 +1653,7 @@ async function entrarNaLista(
     dataAte,
     depoisDe: input.depois_de ?? null,
     ate: input.ate ?? null,
+    prontaAte: input.pronta_ate ?? null,
     substituiData: input.substitui_data ?? null,
     ordem: 0,
     createdAt: agora,
@@ -1681,7 +1686,7 @@ async function entrarNaLista(
   }
 
   const linha = {
-    pedido,
+    pedido: { ...pedido, pronta_ate: input.pronta_ate ?? null },
     data_de: input.data_de,
     data_ate: dataAte,
     depois_de: input.depois_de ?? null,
@@ -1728,6 +1733,7 @@ async function entrarNaLista(
               .filter(Boolean)
               .join(" ")
           : "qualquer horário",
+      ...(input.pronta_ate ? { pronta_ate: input.pronta_ate } : {}),
       ...(input.substitui_data ? { adiantar_o_horario_de: dataBr(input.substitui_data) } : {}),
       ja_estava_na_lista: Boolean(jaEstava),
     },

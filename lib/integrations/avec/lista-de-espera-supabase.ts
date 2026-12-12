@@ -14,7 +14,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 import { opcoesDoPedido } from "./busca";
 import { avecConfigFor } from "./config";
-import { pedidoDaEsperaSchema, sobrepoe, type InscricaoAvec, type Ocupacao } from "./lista-de-espera";
+import { pedidoGuardadoSchema, sobrepoe, type InscricaoAvec, type Ocupacao } from "./lista-de-espera";
 import {
   procurarVagas,
   rodadaDaEspera,
@@ -38,7 +38,7 @@ const hhmm = (v: unknown) => (typeof v === "string" && v.length >= 5 ? v.slice(0
 
 /** A row → the decision's vocabulary; `null` = unreadable row (left out of the queue). */
 export function lerInscricao(linha: Record<string, unknown>): InscricaoAvec | null {
-  const pedido = pedidoDaEsperaSchema.safeParse(linha.pedido);
+  const pedido = pedidoGuardadoSchema.safeParse(linha.pedido);
   const createdAt = typeof linha.created_at === "string" ? new Date(linha.created_at) : null;
   if (
     !pedido.success ||
@@ -51,14 +51,16 @@ export function lerInscricao(linha: Record<string, unknown>): InscricaoAvec | nu
   ) {
     return null;
   }
+  const { pronta_ate: prontaAte, ...busca } = pedido.data;
   return {
     id: linha.id,
     contactId: linha.contact_id,
-    pedido: pedido.data,
+    pedido: busca,
     dataDe: linha.data_de,
     dataAte: linha.data_ate,
     depoisDe: hhmm(linha.depois_de),
     ate: hhmm(linha.ate),
+    prontaAte,
     substituiData: typeof linha.substitui_data === "string" ? linha.substitui_data : null,
     ordem: Number(linha.ordem ?? 0),
     createdAt,

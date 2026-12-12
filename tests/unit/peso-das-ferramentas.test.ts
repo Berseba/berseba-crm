@@ -65,7 +65,10 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   avec_reschedule: { tokens: 180, motivo: BERSEBA_VISITA },
   avec_cancel: { tokens: 184, motivo: BERSEBA_VISITA },
   avec_confirm: { tokens: 136, motivo: BERSEBA },
-  avec_waitlist: { tokens: 520, motivo: BERSEBA },
+  avec_waitlist: {
+    tokens: 563,
+    motivo: "Berseba: ganhou pronta_ate (cliente precisa estar pronta até), medido em 2026-12-11",
+  },
   mirae_my_appointments: { tokens: 320, motivo: BERSEBA },
   mirae_services: { tokens: 127, motivo: BERSEBA },
   mirae_free_slots: { tokens: 387, motivo: BERSEBA },
@@ -341,7 +344,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // Berseba/berseba#270 and the avec whole-visit tools): 52648 - 45919 at the v1.123.0 sync.
 // 55259 = 48530 + 6729 at the v1.129.0 sync.
 // 55549 = 55259 + 290 of the Jo OS evaluation slots tool (joos_evaluation_slots).
-const TETO_TOTAL = 55549;
+const TETO_TOTAL = 55592;
 
 const VARIANTE = "schedule_followup (com negócio)";
 
