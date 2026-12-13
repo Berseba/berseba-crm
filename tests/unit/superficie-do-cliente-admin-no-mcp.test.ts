@@ -64,6 +64,8 @@ type Declarada = { funcao: string; origem: string; classe: ClasseDaSuperficie };
 
 const INVENTARIO: readonly Declarada[] = [
   { funcao: "abrirAcesso", origem: "lib/external-db/acesso.ts", classe: "dual" },
+  // Berseba: Mirae evaluation stage (generic SupabaseClient parameter).
+  { funcao: "advanceAgentFunnel", origem: "lib/integrations/mirae/evaluation-stage.ts", classe: "dual" },
   { funcao: "alterarAgendamentoHandler", origem: "app/api/v1/agenda/agendamentos/_handler.ts", classe: "dual" },
   { funcao: "apresentacaoOferecidaNoTurno", origem: "lib/catalogo/apresentacao-ligada.ts", classe: "dual" },
   { funcao: "assertServiceBoundarySupabase", origem: "lib/atendimento/origem.ts", classe: "dual" },

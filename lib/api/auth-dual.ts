@@ -241,7 +241,8 @@ export async function resolveAuthDual(
           requestId,
           organizationId: organizationIdDoToken,
           resource,
-          scope,
+          // Berseba: a route may accept several scopes; the audit line names them all.
+          scope: typeof scope === "string" ? scope : scope.join("|"),
           metodo: req.method,
           caminho: req.nextUrl.pathname,
           motivo: codigo,

@@ -8832,6 +8832,7 @@ async function executarTurnoDoAgente(
         const aviso = await avisarLeadDaEscalacao(pool, avisoDaEscalacao().ids, {
           ...avisoDaEscalacao().base,
           motivo: 'outro',
+          aoPassarPelaCadeia: (chain) => rastroDoEnvio.registrarCadeia(chain),
         });
         await applyRequestHumanHandoff(
           pool,

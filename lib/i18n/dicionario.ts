@@ -159,7 +159,6 @@ export const DICIONARIO: Traducoes = {
   "O prazo nunca passa do horário da vaga menos a folga. As mensagens só saem na janela de envio do número.": { es: "El plazo nunca pasa del horario del turno menos el margen. Los mensajes solo salen en la ventana de envío del número." },
   "Oferta enviada": { es: "Oferta enviada" },
   "Nenhuma oferta foi enviada nesta busca.": { es: "No se envió ninguna oferta en esta búsqueda." },
-  "Prazo para responder (horas)": { es: "Plazo para responder (horas)" },
   "Procurar vaga agora": { es: "Buscar turno ahora" },
   "Procurando…": { es: "Buscando…" },
   "Qualquer profissional": { es: "Cualquier profesional" },
