@@ -17,6 +17,7 @@ import {
 } from "@/lib/plataformas-de-anuncio/capture-rate-limit";
 import { lerConfigDaLanding } from "@/lib/plataformas-de-anuncio/landing-config";
 import {
+  aparelhoDoClique,
   clientIp,
   paginaDeSaida,
   textoSemRef,
@@ -84,16 +85,22 @@ export async function GET(req: NextRequest, ctx: RouteContext): Promise<Response
   const config = await lerConfigDaLanding(admin, "google_ads_landing_pages", organizationId);
   if (!config) return paginaDeSaida(null);
 
+  // Todos os desfechos desta rota saem pelo mesmo lugar: o aparelho de quem
+  // clicou decide entre o aplicativo (celular) e o WhatsApp Web direto.
+  const aparelho = aparelhoDoClique(req);
+  const paraWhatsApp = (texto: string) => whatsAppUrl(config.whatsappE164, texto, aparelho);
+
   // Berseba (#67): over the per-(org, IP) bucket the visitor still reaches
   // WhatsApp, only without the ref and without a write.
   if (limite === "no_ref") {
-    return paginaDeSaida(whatsAppUrl(config.whatsappE164, textoSemRef(config.messageTemplate)));
+    return paginaDeSaida(paraWhatsApp(textoSemRef(config.messageTemplate)));
   }
+
 
   // Sem identificador válido, mantém o acesso ao WhatsApp sem atribuição.
   if (!ids) {
     logger.warn("[anuncios.google.landing] hit sem identificador Google válido", { org });
-    return paginaDeSaida(whatsAppUrl(config.whatsappE164, textoSemRef(config.messageTemplate)));
+    return paginaDeSaida(paraWhatsApp(textoSemRef(config.messageTemplate)));
   }
 
   const queryRaw = normalizarMetadadosGoogle(Object.fromEntries(search.entries()));
@@ -101,9 +108,9 @@ export async function GET(req: NextRequest, ctx: RouteContext): Promise<Response
   if (!criado) {
     // Falha ao gravar o clique: mesma régua — a pessoa não paga o preço de um
     // erro nosso, só a atribuição é que se perde.
-    return paginaDeSaida(whatsAppUrl(config.whatsappE164, textoSemRef(config.messageTemplate)));
+    return paginaDeSaida(paraWhatsApp(textoSemRef(config.messageTemplate)));
   }
 
   const mensagem = config.messageTemplate.replaceAll("{token}", criado.token);
-  return paginaDeSaida(whatsAppUrl(config.whatsappE164, mensagem));
+  return paginaDeSaida(paraWhatsApp(mensagem));
 }
