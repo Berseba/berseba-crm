@@ -232,10 +232,9 @@ export function ReplyReviewPanel({
           )}
           {barrada?.causa && !collapsed && (
             <p className="text-xs text-muted-foreground">
-              {t("Uma versão anterior desta sugestão foi barrada: {causa}. Confira antes de enviar.").replace(
-                "{causa}",
-                t(barrada.causa),
-              )}
+              {t(
+                "Uma versão anterior desta sugestão foi barrada: {causa}. Confira antes de enviar.",
+              ).replace("{causa}", t(barrada.causa))}
             </p>
           )}
           {productCode && !collapsed && (
@@ -319,20 +318,30 @@ export function ReplyReviewPanel({
             </div>
           )}
           {draft.status === "failed" && (
-            <p className="text-xs">
-              {/* Berseba: a product failure names its cause instead of the agent setup. */}
-              {draft.error_code === "product_not_found"
-                ? t("O produto desta sugestão não está mais ativo no catálogo. Nada foi enviado.")
-                : draft.error_code === "caption_too_long"
-                  ? t("O texto passou do limite da legenda da foto. Nada foi enviado.")
-                  : draft.error_code === "product_photo_unavailable"
-                    ? t(
-                        "Não foi possível preparar a foto do produto. Nada foi enviado; gere a sugestão de novo.",
-                      )
-                    : motivo
-                      ? t(motivo.texto)
-                      : t("Confira a configuração do agente e tente gerar novamente.")}
-            </p>
+            <div className="space-y-0.5">
+              {/* O TIPO antes da frase (issue #2975): uma frase solta obriga a
+                  procurar o assunto no meio do texto, e é o tipo que responde
+                  "isto é sobre o contato, o texto, o número ou o anexo?". */}
+              {motivo?.tipo && (
+                <p className="text-[10px] tracking-wide text-muted-foreground uppercase">
+                  {t(motivo.tipo)}
+                </p>
+              )}
+              <p className="text-xs">
+                {/* Berseba: a product failure names its cause instead of the agent setup. */}
+                {draft.error_code === "product_not_found"
+                  ? t("O produto desta sugestão não está mais ativo no catálogo. Nada foi enviado.")
+                  : draft.error_code === "caption_too_long"
+                    ? t("O texto passou do limite da legenda da foto. Nada foi enviado.")
+                    : draft.error_code === "product_photo_unavailable"
+                      ? t(
+                          "Não foi possível preparar a foto do produto. Nada foi enviado; gere a sugestão de novo.",
+                        )
+                      : motivo
+                        ? t(motivo.texto)
+                        : t("Confira a configuração do agente e tente gerar novamente.")}
+              </p>
+            </div>
           )}
         </>
       )}
