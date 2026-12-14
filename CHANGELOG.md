@@ -8,6 +8,12 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [2.29.1] — 2026-12-14
+
+### Corrigido
+
+- **The Atos classes tool explains each class status** For organizations that use the Atos agenda, the assistant now knows what each class status means (scheduled, attended, missed, cancelled) and that it can look up to seven days back to see whether a student came to a class. Nothing changes for other organizations.
+
 ## [2.29.0] — 2026-12-12
 
 ### Adicionado
@@ -9937,7 +9943,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/berseba/berseba-crm/compare/v2.29.0...HEAD
+[Não lançado]: https://github.com/berseba/berseba-crm/compare/v2.29.1...HEAD
+[2.29.1]: https://github.com/berseba/berseba-crm/compare/v2.29.0...v2.29.1
 [2.29.0]: https://github.com/berseba/berseba-crm/compare/v2.28.0...v2.29.0
 [2.28.0]: https://github.com/berseba/berseba-crm/compare/v2.27.0...v2.28.0
 [2.27.0]: https://github.com/berseba/berseba-crm/compare/v2.26.0...v2.27.0
