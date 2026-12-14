@@ -405,18 +405,19 @@ function bookingView(b: AtosBooking) {
 }
 
 const myClassesShape = {
-  from: date("Primeiro dia, AAAA-MM-DD (Brasília). Sem: hoje."),
+  from: date("Primeiro dia, AAAA-MM-DD (Brasília), até 7 dias antes de hoje. Sem: hoje."),
   to: date("Último dia, inclusive. Sem: 13 dias depois de from."),
 };
 
 export const atosMyClasses: McpToolDefinition<typeof myClassesShape> = {
   name: "atos_my_classes",
   description:
-    "Lista as próximas aulas da aluna DESTA conversa na agenda da RBCOR (Atos), pelo telefone " +
+    "Lista as aulas da aluna DESTA conversa na agenda da RBCOR (Atos), pelo telefone " +
     "do contato: você não informa telefone. Sem datas, de hoje até 13 dias à frente (no máximo " +
-    "14 dias; o Atos traz só as próximas 10 aulas). Use quando a aluna perguntar quando é a aula " +
-    'dela. Fale dia e horário. Sobre o status, não afirme nada além de "aula marcada" ' +
-    "(o significado de cada status ainda não foi confirmado). O booking_id é o que as " +
+    "14 dias; o Atos traz só as próximas 10 aulas). Com from no passado (até 7 dias), mostra se " +
+    "ela veio. Fale dia e horário. status: scheduled = marcada (em aula passada, presença ainda " +
+    "não marcada: não diga que veio nem que faltou), attended = veio, missed = faltou, " +
+    "cancelled = desmarcada. O booking_id é o que as " +
     "ferramentas de desmarcar, remarcar e reposição pedem; sem elas, isso é com a recepção. " +
     "Nunca diga com qual instrutora é a aula.",
   inputSchema: myClassesShape,

@@ -80,7 +80,10 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
     motivo: "linha de base Berseba da leitura de horários de avaliação do Jo OS (2026-12-01)",
   },
   atos_free_slots: { tokens: 404, motivo: BERSEBA_ATOS },
-  atos_my_classes: { tokens: 252, motivo: BERSEBA_ATOS },
+  atos_my_classes: {
+    tokens: 275,
+    motivo: "ferramentas do Atos, com o status da aula e até 7 dias para trás (2026-12-11)",
+  },
   atos_cancel_class: { tokens: 252, motivo: BERSEBA_ATOS },
   atos_reschedule_class: { tokens: 199, motivo: BERSEBA_ATOS },
   atos_book_makeup: { tokens: 225, motivo: BERSEBA_ATOS },
@@ -344,7 +347,8 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // Berseba/berseba#270 and the avec whole-visit tools): 52648 - 45919 at the v1.123.0 sync.
 // 55259 = 48530 + 6729 at the v1.129.0 sync.
 // 55549 = 55259 + 290 of the Jo OS evaluation slots tool (joos_evaluation_slots).
-const TETO_TOTAL = 55592;
+// 55623 = 55592 + 31 once atos_my_classes gained the class status (2026-12-11).
+const TETO_TOTAL = 55623;
 
 const VARIANTE = "schedule_followup (com negócio)";
 
