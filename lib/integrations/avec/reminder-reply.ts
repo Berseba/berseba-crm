@@ -19,7 +19,7 @@
  * conversation:
  *
  *   - only for those three vetoes, and never for a contact marked always-human (`ai_opt_out`),
- *     blocked, personal or internal, whatever the veto;
+ *     blocked, personal or internal, nor one handed off as a possible opt-out, whatever the veto;
  *   - only when the last outbound message is the reminder and everything the client wrote since is a
  *     plain confirmation (`isPlainConfirmation`: a closed vocabulary, no question, nothing else);
  *   - it confirms the reminder's day in avec, replies one line, and leaves a note for the owner;
@@ -247,7 +247,10 @@ function dateBr(date: string): string {
 export interface ReminderReplyPorts {
   /** The conversation, newest first, from the inbound message that woke the drain (a few rows). */
   history(): Promise<ConversationMessage[]>;
-  /** Is this contact out of any automation (always-human, blocked, personal or internal)? */
+  /**
+   * Is this contact out of any automation (always-human, blocked, personal or internal), or handed
+   * off because she may have asked to stop the messages?
+   */
   contactReserved(): Promise<boolean>;
   /** The contact's phone in E.164, or `null`. */
   phone(): Promise<string | null>;
@@ -356,6 +359,27 @@ export async function answerReminderReply(
 
 // ─── Wiring (worker) ─────────────────────────────────────────────────────────
 
+/** `conversations.last_handoff_reason` when the client may have asked to stop the messages. */
+const SUSPECTED_OPT_OUT = "suspected_optout";
+
+/** See `ReminderReplyPorts.contactReserved`. A handoff alone is not a reservation. */
+export async function isContactReserved(
+  pool: pg.Pool,
+  org: string,
+  input: { contactId: string; conversationId: string },
+): Promise<boolean> {
+  // The same reading that stops the agent's own sends.
+  const { readStopFlags } = await import("@/lib/agent-engine/guardrails/before-send");
+  const { stopped, motivo } = await readStopFlags(pool, org, input.contactId);
+  if (stopped && motivo !== "atendimento_com_humano") return true;
+  const { rows } = await pool.query<{ reason: string | null }>(
+    `select last_handoff_reason as reason from conversations
+      where organization_id = $1 and id = $2`,
+    [org, input.conversationId],
+  );
+  return rows[0]?.reason === SUSPECTED_OPT_OUT;
+}
+
 /** The metadata key on the reply, so a retry of the same event does not answer twice. */
 export const REPLY_METADATA_KEY = "avec_reminder_reply_to";
 
@@ -411,12 +435,7 @@ export function onOwnerVeto(
           createdAt: new Date(r.created_at),
         }));
       },
-      async contactReserved() {
-        // The same reading that stops the agent's own sends; a handoff alone is not a reservation.
-        const { readStopFlags } = await import("@/lib/agent-engine/guardrails/before-send");
-        const { stopped, motivo } = await readStopFlags(pool, org, input.contactId);
-        return stopped && motivo !== "atendimento_com_humano";
-      },
+      contactReserved: () => isContactReserved(pool, org, input),
       async phone() {
         const { rows } = await pool.query<{ phone_number: string | null }>(
           `select phone_number from contacts where organization_id = $1 and id = $2`,

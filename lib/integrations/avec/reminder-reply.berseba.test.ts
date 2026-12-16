@@ -7,6 +7,7 @@ import type { AvecConfig } from "./config";
 import {
   answerReminderReply,
   decideReminderReply,
+  isContactReserved,
   isPlainConfirmation,
   onOwnerVeto,
   readReminder,
@@ -294,6 +295,31 @@ describe("answerReminderReply", () => {
     for (const { calls } of [other, locked]) {
       expect([...calls.confirm, ...calls.reply, ...calls.note]).toEqual([]);
     }
+  });
+});
+
+describe("isContactReserved", () => {
+  // The first query is `readStopFlags` (real), the second reads the conversation's handoff reason.
+  const reserved = (flags: Record<string, boolean>, reason: string | null) => {
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce({ rows: [{ stopped: true, contato_interno: false, stop_por_handoff: false, ...flags }] })
+      .mockResolvedValueOnce({ rows: [{ reason }] });
+    return isContactReserved({ query } as never, ORG, { contactId: "k1", conversationId: "c1" });
+  };
+
+  it("a handoff alone does not reserve the contact", async () => {
+    expect(await reserved({ stop_por_handoff: true }, "A equipe precisa verificar um encaixe.")).toBe(false);
+    expect(await reserved({ stopped: false }, null)).toBe(false);
+  });
+
+  it("a handoff for a possible opt-out does: a person decides", async () => {
+    expect(await reserved({ stop_por_handoff: true }, "suspected_optout")).toBe(true);
+  });
+
+  it("always-human, blocked, personal and internal contacts are reserved", async () => {
+    expect(await reserved({}, null)).toBe(true);
+    expect(await reserved({ contato_interno: true, stop_por_handoff: true }, null)).toBe(true);
   });
 });
 
