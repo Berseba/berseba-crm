@@ -107,8 +107,8 @@ describe("readReminder", () => {
 });
 
 describe("decideReminderReply — the gate decision for an owned conversation", () => {
-  it("a plain confirmation right after the reminder passes, owned or silenced", () => {
-    for (const veto of ["conversa_de_humano", "conversa_silenciada"]) {
+  it("a plain confirmation right after the reminder passes: owned, silenced or handed off", () => {
+    for (const veto of ["conversa_de_humano", "conversa_silenciada", "force_human"]) {
       const d = decide([client("Pode sim"), reminder()], veto);
       expect(d).toMatchObject({ confirm: true, facts: { name: "Gabriele", date: "2026-12-12" } });
     }
@@ -144,8 +144,8 @@ describe("decideReminderReply — the gate decision for an owned conversation", 
     expect(decide(many).confirm).toBe(false);
   });
 
-  it("only the owner vetoes open it: a locked, opted-out or internal contact does not", () => {
-    for (const veto of ["force_human", "ai_opt_out", "contato_interno", "canal_desativado"]) {
+  it("only the owner vetoes open it: an opted-out or internal contact does not", () => {
+    for (const veto of ["ai_opt_out", "contato_interno", "canal_desativado"]) {
       expect(decide([client("Pode sim"), reminder()], veto)).toEqual({
         confirm: false,
         reason: "not_an_owner_veto",
@@ -188,6 +188,7 @@ function fakePorts(over: Partial<Ports> = {}) {
   const calls = { confirm: [] as unknown[], reply: [] as string[], note: [] as string[] };
   const ports: Ports = {
     history: async () => [client("Sim, pode confirmar"), reminder({ id: "rem1" })],
+    contactReserved: async () => false,
     phone: async () => "+5514999990000",
     alreadyAnswered: async () => false,
     appointments: async () => [booking(), booking({ id: "a2", start_time: "08:00" })],
@@ -258,6 +259,25 @@ describe("answerReminderReply", () => {
     expect(calls.note).toEqual([]);
   });
 
+  // 15/12: the reply came after a reminder, in a conversation the agent had handed off three days before.
+  it("confirms after a handoff, when the veto is force_human", async () => {
+    const { ports, calls } = fakePorts({
+      history: async () => [client("Obrigada"), client("Pode confirmar."), reminder({ id: "rem1" })],
+    });
+    expect(await answer(ports, "force_human")).toBe("confirmed");
+    expect(calls.confirm).toHaveLength(1);
+    expect(calls.reply).toHaveLength(1);
+    expect(calls.note).toHaveLength(1);
+  });
+
+  it("a contact out of any automation is left alone, whatever the veto", async () => {
+    for (const veto of ["force_human", "conversa_silenciada", "conversa_de_humano"]) {
+      const { ports, calls } = fakePorts({ contactReserved: async () => true });
+      expect(await answer(ports, veto)).toBe("skipped");
+      expect([...calls.confirm, ...calls.reply, ...calls.note]).toEqual([]);
+    }
+  });
+
   it("a reminder already answered is not answered again", async () => {
     const { ports, calls } = fakePorts({ alreadyAnswered: async () => true });
     expect(await answer(ports)).toBe("already_answered");
@@ -270,7 +290,7 @@ describe("answerReminderReply", () => {
     const other = fakePorts({ history: async () => [client("Preciso remarcar"), reminder()] });
     expect(await answer(other.ports)).toBe("skipped");
     const locked = fakePorts();
-    expect(await answer(locked.ports, "force_human")).toBe("skipped");
+    expect(await answer(locked.ports, "ai_opt_out")).toBe("skipped");
     for (const { calls } of [other, locked]) {
       expect([...calls.confirm, ...calls.reply, ...calls.note]).toEqual([]);
     }
