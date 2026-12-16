@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { OrgNaoOperanteError } from "@/lib/organizacao/operante";
 
@@ -299,6 +299,11 @@ describe("answerReminderReply", () => {
 });
 
 describe("isContactReserved", () => {
+  // Loading the guardrails takes seconds on a busy machine: outside the per-test timeout.
+  beforeAll(async () => {
+    await import("@/lib/agent-engine/guardrails/before-send");
+  }, 120_000);
+
   // The first query is `readStopFlags` (real), the second reads the conversation's handoff reason.
   const reserved = (flags: Record<string, boolean>, reason: string | null) => {
     const query = vi
