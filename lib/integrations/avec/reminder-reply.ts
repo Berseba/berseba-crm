@@ -9,10 +9,17 @@
  * vetoes it (`conversa_de_humano` / `conversa_silenciada`) and the booking stayed Agendado in avec.
  * Measured 30/11–10/12: 13 such replies, 5 that nobody answered either.
  *
+ * Every handoff by the agent also sets `contacts.force_human`, and the gate looks at it first: the
+ * veto of a handed-off conversation is `force_human`, not the two above. Until 15/12 this step left
+ * it out and so never ran for the most common case. `force_human` alone means "the team has this
+ * conversation"; the marks that mean "never automate this contact" are others, and the gate does not
+ * get to them once `force_human` is set, so the step reads them itself (`contactReserved`).
+ *
  * This step does only that confirmation, with no model, and never anything else in that
  * conversation:
  *
- *   - only for those two vetoes (never `force_human`, opt-out, blocked or internal contacts);
+ *   - only for those three vetoes, and never for a contact marked always-human (`ai_opt_out`),
+ *     blocked, personal or internal, nor one handed off as a possible opt-out, whatever the veto;
  *   - only when the last outbound message is the reminder and everything the client wrote since is a
  *     plain confirmation (`isPlainConfirmation`: a closed vocabulary, no question, nothing else);
  *   - it confirms the reminder's day in avec, replies one line, and leaves a note for the owner;
@@ -38,8 +45,15 @@ import {
 } from "./client";
 import { avecConfigFor, type AvecConfig } from "./config";
 
-/** The gate vetoes this step may act under: a person owns the conversation, or it is silenced. */
-export const OWNER_VETOES: ReadonlySet<string> = new Set(["conversa_de_humano", "conversa_silenciada"]);
+/**
+ * The gate vetoes this step may act under: a person owns the conversation, it is silenced, or the
+ * agent handed it off (`force_human`).
+ */
+export const OWNER_VETOES: ReadonlySet<string> = new Set([
+  "conversa_de_humano",
+  "conversa_silenciada",
+  "force_human",
+]);
 
 /** The question that marks the reminder (avec-api `reminder_text`). */
 export const REMINDER_MARK = "Posso confirmar sua presença";
@@ -233,6 +247,11 @@ function dateBr(date: string): string {
 export interface ReminderReplyPorts {
   /** The conversation, newest first, from the inbound message that woke the drain (a few rows). */
   history(): Promise<ConversationMessage[]>;
+  /**
+   * Is this contact out of any automation (always-human, blocked, personal or internal), or handed
+   * off because she may have asked to stop the messages?
+   */
+  contactReserved(): Promise<boolean>;
   /** The contact's phone in E.164, or `null`. */
   phone(): Promise<string | null>;
   /** Did this step already answer this reminder (a retry, or a second message of the same burst)? */
@@ -274,6 +293,7 @@ export async function answerReminderReply(
     now: input.now,
   });
   if (!decision.confirm) return "skipped";
+  if (await ports.contactReserved()) return "skipped";
   const { reminder, facts } = decision;
   if (inFlight.has(reminder.id)) return "already_answered";
   inFlight.add(reminder.id);
@@ -339,6 +359,27 @@ export async function answerReminderReply(
 
 // ─── Wiring (worker) ─────────────────────────────────────────────────────────
 
+/** `conversations.last_handoff_reason` when the client may have asked to stop the messages. */
+const SUSPECTED_OPT_OUT = "suspected_optout";
+
+/** See `ReminderReplyPorts.contactReserved`. A handoff alone is not a reservation. */
+export async function isContactReserved(
+  pool: pg.Pool,
+  org: string,
+  input: { contactId: string; conversationId: string },
+): Promise<boolean> {
+  // The same reading that stops the agent's own sends.
+  const { readStopFlags } = await import("@/lib/agent-engine/guardrails/before-send");
+  const { stopped, motivo } = await readStopFlags(pool, org, input.contactId);
+  if (stopped && motivo !== "atendimento_com_humano") return true;
+  const { rows } = await pool.query<{ reason: string | null }>(
+    `select last_handoff_reason as reason from conversations
+      where organization_id = $1 and id = $2`,
+    [org, input.conversationId],
+  );
+  return rows[0]?.reason === SUSPECTED_OPT_OUT;
+}
+
 /** The metadata key on the reply, so a retry of the same event does not answer twice. */
 export const REPLY_METADATA_KEY = "avec_reminder_reply_to";
 
@@ -394,6 +435,7 @@ export function onOwnerVeto(
           createdAt: new Date(r.created_at),
         }));
       },
+      contactReserved: () => isContactReserved(pool, org, input),
       async phone() {
         const { rows } = await pool.query<{ phone_number: string | null }>(
           `select phone_number from contacts where organization_id = $1 and id = $2`,
