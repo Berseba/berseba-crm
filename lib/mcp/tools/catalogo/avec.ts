@@ -75,7 +75,7 @@ export const TOOLS_AVEC = declararTools([
     category: "write",
     rotulo: "Cancelar horário no avec",
     explicacao:
-      "Cancela um agendamento da cliente desta conversa na agenda do salão, depois de oferecer remarcar e de ela confirmar o cancelamento.",
+      "Cancela um agendamento da cliente desta conversa na agenda do salão, quando ela pede para cancelar; em dúvida, oferece remarcar antes.",
     oQueToca: "Agenda do salão (avec)",
     risco: "critico",
     pacotes: ["reter"],

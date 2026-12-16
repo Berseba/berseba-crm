@@ -877,11 +877,10 @@ const cancelShape = {
 export const avecCancel: McpToolDefinition<typeof cancelShape> = {
   name: "avec_cancel",
   description:
-    "Cancela um agendamento da cliente DESTA conversa no avec. Antes: ofereça remarcar; só " +
-    "cancele se ela preferir cancelar, e confirme com ela o serviço, o dia e o horário que vão " +
-    "ser cancelados. Use o appointment_id de avec_my_appointments. Se ela tiver visitas em " +
-    "dias diferentes, pergunte qual. Numa visita de várias etapas no dia (ex.: lavagem, corte e " +
-    "secagem), cancela todas.",
+    "Cancela um agendamento da cliente DESTA conversa no avec. Pedido claro de cancelar, ou não " +
+    "vem e remarca depois: cancele direto, sem perguntar de novo. Só \"não\" ou dúvida: ofereça " +
+    "remarcar antes. Use o appointment_id de avec_my_appointments. Visitas em dias diferentes: a " +
+    "do lembrete respondido, ou pergunte qual. Visita de várias etapas no dia: cancela todas.",
   inputSchema: cancelShape,
   category: "write",
   requiresRole: "ai_operator",
