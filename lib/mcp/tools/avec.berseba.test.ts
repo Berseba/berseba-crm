@@ -466,7 +466,9 @@ describe("request shape", () => {
     expect(call.headers["Idempotency-Key"]).toMatch(/^avec:job-1:avec_cancel:[0-9a-f]{16}$/);
     expect(r).toMatchObject({ ok: true, appointment_id: APPOINTMENT.id, status: "cancelled" });
     // A new time she chose is not booked by a cancel: the answer says so (2026-12-16).
-    expect(String(r.aviso)).toMatch(/AINDA NÃO está marcado.*avec_book/);
+    expect(String(r.aviso)).toMatch(/ainda não marcou.*avec_book/);
+    // Booked first, cancelled after: never a second booking.
+    expect(String(r.aviso)).toMatch(/Se já marcou, não marque de novo/);
   });
 
   it("avec_confirm confirms her whole day and answers it", async () => {

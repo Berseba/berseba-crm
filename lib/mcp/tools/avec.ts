@@ -879,8 +879,9 @@ const cancelShape = {
  * had only the old one dropped, and her new time went to someone else (2026-12-16).
  */
 const SO_CANCELOU =
-  "isto só cancelou. Se ela escolheu outro dia ou hora nesta conversa, ele AINDA NÃO está " +
-  "marcado: busque com avec_free_slots e marque com avec_book agora, antes de responder.";
+  "isto só cancelou, não marcou nada. Se ela escolheu outro dia ou hora nesta conversa e você " +
+  "ainda não marcou, busque com avec_free_slots e marque com avec_book agora, antes de " +
+  "responder. Se já marcou, não marque de novo.";
 
 export const avecCancel: McpToolDefinition<typeof cancelShape> = {
   name: "avec_cancel",
