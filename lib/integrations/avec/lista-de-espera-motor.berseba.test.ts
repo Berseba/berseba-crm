@@ -126,9 +126,8 @@ describe("procurarVagas", () => {
     const r = await procurarVagas(portas, ORG, config, agora);
     expect(r.ofertadas).toBe(1);
     expect(enviados.map((e) => e.contato)).toEqual(["c-a"]);
-    // "Any professional": the salon never names who attends.
-    expect(enviados[0]!.texto).toContain("quarta, 16/12, às 15h, Escova.");
-    expect(enviados[0]!.texto).not.toContain("Mayara");
+    // "Any professional" is named too: she must know who it is before she says SIM.
+    expect(enviados[0]!.texto).toContain("quarta, 16/12, às 15h, Escova com Mayara.");
     expect(linhas.find((l) => l.id === "a")!.status).toBe("offered");
     expect(linhas.find((l) => l.id === "b")!.status).toBe("waiting");
   });
@@ -302,5 +301,41 @@ describe("a refusal and a time to be ready (salon, 2026-12-11)", () => {
     const { portas } = montar(linhas, [opcao("2026-12-16", "10:00", "12:00")]);
     const r = await procurarVagas(portas, ORG, config, agora);
     expect(r.ofertadas).toBe(1);
+  });
+});
+
+describe("offer hours (salon, 2026-12-16)", () => {
+  const vaga = opcao("2026-12-16", "15:00", "16:00");
+  const as = (iso: string) => new Date(iso);
+
+  it("offers nothing at night, and offers the same slot at 8:00", async () => {
+    const linhas = [entrada("a", 1)];
+    const buscas: string[] = [];
+    const { portas, enviados } = montar(linhas, [vaga], { buscas });
+    for (const noite of ["2026-12-15T02:40:00-03:00", "2026-12-15T07:59:00-03:00", "2026-12-14T20:00:00-03:00"]) {
+      expect(await procurarVagas(portas, ORG, config, as(noite))).toEqual({ avaliadas: 0, ofertadas: 0 });
+    }
+    expect(enviados).toEqual([]);
+    expect(buscas).toEqual([]);
+    expect(linhas[0]!.recusadas).toEqual([]);
+
+    await procurarVagas(portas, ORG, config, as("2026-12-15T08:00:00-03:00"));
+    expect(enviados.map((e) => e.contato)).toEqual(["c-a"]);
+  });
+
+  it("still releases at night an offer whose deadline passed, without calling the next one", async () => {
+    const linhas = [entrada("a", 1), entrada("b", 2)];
+    const { portas, enviados } = montar(linhas, [vaga]);
+    await procurarVagas(portas, ORG, config, as("2026-12-14T19:50:00-03:00"));
+    const r = await rodadaDaEspera(portas, ORG, config, as("2026-12-14T22:00:00-03:00"));
+    expect(r).toMatchObject({ vencidas: 1, ofertadas: 0 });
+    expect(enviados.map((e) => e.contato)).toEqual(["c-a"]);
+    expect(linhas.every((l) => l.status === "waiting")).toBe(true);
+  });
+
+  it("the team's button searches at any hour", async () => {
+    const { portas, enviados } = montar([entrada("a", 1)], [vaga]);
+    await procurarVagas(portas, ORG, config, as("2026-12-14T21:00:00-03:00"), { soInscricao: "a" });
+    expect(enviados).toHaveLength(1);
   });
 });

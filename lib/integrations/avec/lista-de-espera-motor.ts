@@ -11,6 +11,7 @@ import type { ConfigDaListaDeEspera } from "@/lib/agenda/lista-de-espera";
 import {
   chaveDaVaga,
   hojeNoSalao,
+  horaDeOfertar,
   janelaDeBusca,
   MAX_DIAS_A_FRENTE,
   MAX_DIAS_POR_CONSULTA,
@@ -91,7 +92,8 @@ export const TETO_DA_RODADA = 40;
 /**
  * Searches avec for each waiting entry, in the queue's order, and offers the first slot that
  * serves her. A slot offered in this round is held for the rest of it, so the next entries never
- * get the same one. `soInscricao` limits the round to one entry (the "Procurar agora" button).
+ * get the same one. `soInscricao` limits the round to one entry (the "Procurar agora" button):
+ * a person asked for it, so it is the only search that runs outside the offer hours.
  */
 export async function procurarVagas(
   portas: PortasDaEspera,
@@ -100,6 +102,7 @@ export async function procurarVagas(
   agora: Date,
   opcoes: { soInscricao?: string } = {},
 ): Promise<ResultadoDaBusca> {
+  if (!opcoes.soInscricao && !horaDeOfertar(agora)) return { avaliadas: 0, ofertadas: 0 };
   const { repo, canal, agenda } = portas;
   const hoje = hojeNoSalao(agora);
   let fila = ordenarFilaAvec(await repo.fila(org));
@@ -166,8 +169,9 @@ export async function procurarVagas(
     const texto = textoDaOfertaAvec({
       nome: await repo.nomeDoContato(org, inscricao.contactId),
       servico: oferta.servico_rotulo,
-      // The salon never names who attends unless the client asked for that professional.
-      profissional: inscricao.pedido.profissional ? oferta.profissional_nome : null,
+      // Always named, also when she asked for anyone (salon, 2026-12-16): a client who only cuts
+      // with one professional said SIM to a slot without knowing it was with another.
+      profissional: oferta.profissional_nome,
       opcao: vaga,
       expiraEm,
       substituiData: inscricao.substituiData,

@@ -149,7 +149,7 @@ export const DICIONARIO: Traducoes = {
   "Mostrar encerradas": { es: "Mostrar finalizadas" },
   "Ninguém na lista de espera.": { es: "Nadie en la lista de espera." },
   "Não oferecer se faltar menos de (horas)": { es: "No ofrecer si faltan menos de (horas)" },
-  "O prazo nunca passa do horário da vaga menos a folga. As mensagens só saem na janela de envio do número.": { es: "El plazo nunca pasa del horario del turno menos el margen. Los mensajes solo salen en la ventana de envío del número." },
+  "O prazo nunca passa do horário da vaga menos a folga. As ofertas saem das 8h às 20h, dentro da janela de envio do número.": { es: "El plazo nunca pasa del horario del turno menos el margen. Las ofertas salen de 8 a 20 h, dentro de la ventana de envío del número." },
   "Oferta enviada": { es: "Oferta enviada" },
   "Nenhuma oferta foi enviada nesta busca.": { es: "No se envió ninguna oferta en esta búsqueda." },
   "Prazo para responder (horas)": { es: "Plazo para responder (horas)" },
