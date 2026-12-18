@@ -86,7 +86,11 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
   // would leave the rule stuck; the CONTACT branch below already knows what to
   // do (the open lead in the target pipeline, the transfer, or a new one).
   const conversationLeadInOtherPipeline = Boolean(
-    lead && contact && lead.pipeline_id !== pipelineId && ctx.event?.event_type === "message.sent",
+    lead &&
+      contact &&
+      lead.pipeline_id !== pipelineId &&
+      // Berseba: the group trigger's lead is the sender's most recent open lead too.
+      (ctx.event?.event_type === "message.sent" || ctx.event?.event_type === "message.group_received"),
   );
 
   try {

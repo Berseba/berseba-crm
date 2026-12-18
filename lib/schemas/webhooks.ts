@@ -15,6 +15,10 @@ import type { Conditions, RuleCondition } from "@/lib/automation/conditions";
 import { CAMPOS_DE_ETIQUETA_GOOGLE_ADS } from "@/lib/automation/etiquetas-google-ads";
 import { configDoAniversario } from "@/lib/automation/aniversario-do-contato";
 import {
+  acoesForaDoGatilhoDeGrupo,
+  MENSAGEM_DA_ACAO_FORA_DO_GRUPO,
+} from "@/lib/automation/mensagem-de-grupo.berseba";
+import {
   GATILHO_DE_DATA_DO_FUNIL,
   configDoGatilhoDeData,
 } from "@/lib/automation/gatilho-de-data-do-funil";
@@ -51,6 +55,10 @@ export const ENTIDADE_ESPERADA_POR_GATILHO = {
   // and only lets people's messages through; AI and automation stay out unless
   // the rule asks for them explicitly.
   "message.sent": "message",
+  // Berseba: a message someone wrote in a group enabled under Conexões › Grupos. The engine swaps
+  // the group's placeholder contact for the SENDER and lets no action write to the customer
+  // (`lib/automation/mensagem-de-grupo.berseba.ts`).
+  "message.group_received": "message",
   "lead.created": "crm_lead",
   "lead.stage_changed": "crm_lead",
   // Os quatro do ENCAMENTO (#1528), que nascem do trigger do banco
@@ -293,6 +301,15 @@ function recusarCampoAlteradoForaDoGatilho(
     path: ["conditions"],
     message: MENSAGEM_DO_CAMPO_ALTERADO_FORA_DO_GATILHO,
   });
+}
+
+/** Berseba: the group trigger never writes to the customer (`mensagem-de-grupo.berseba.ts`). */
+function recusarAcaoQueFalaNoGatilhoDeGrupo(
+  regra: { trigger_event?: string; actions?: readonly { type: string }[] },
+  ctx: z.RefinementCtx,
+): void {
+  if (!acoesForaDoGatilhoDeGrupo(regra.trigger_event, regra.actions).length) return;
+  ctx.addIssue({ code: "custom", path: ["actions"], message: MENSAGEM_DA_ACAO_FORA_DO_GRUPO });
 }
 
 export const TRIGGER_EVENTS = Object.keys(ENTIDADE_ESPERADA_POR_GATILHO) as [
@@ -934,7 +951,8 @@ export const createAutomationRuleSchema = z
   .superRefine(recusarLimitePorContatoTorto)
   .superRefine(recusarAntecedenciaTorta)
   .superRefine(recusarLacoDeLead)
-  .superRefine(recusarCampoAlteradoForaDoGatilho);
+  .superRefine(recusarCampoAlteradoForaDoGatilho)
+  .superRefine(recusarAcaoQueFalaNoGatilhoDeGrupo);
 
 /**
  * "Dias de antecedência" do aniversário (#3726) é um inteiro de 0 a 365.

@@ -1,3 +1,7 @@
+import {
+  acoesForaDoGatilhoDeGrupo,
+  MENSAGEM_DA_ACAO_FORA_DO_GRUPO,
+} from "@/lib/automation/mensagem-de-grupo.berseba";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 /**
  * PATCH  /api/v1/automation-rules/[id] — atualiza campos (inclui is_active — switch da UI).
@@ -102,6 +106,17 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     ).length
   ) {
     return fail("invalid_request", t(MENSAGEM_DO_LACO_DE_LEAD), 400, { requestId });
+  }
+
+  // Berseba: the group trigger never writes to the customer. Same merged pair as the loop above.
+  if (
+    (parsed.data.trigger_event !== undefined || parsed.data.actions !== undefined) &&
+    acoesForaDoGatilhoDeGrupo(
+      parsed.data.trigger_event ?? gravada.trigger_event,
+      parsed.data.actions ?? gravada.actions ?? [],
+    ).length
+  ) {
+    return fail("invalid_request", t(MENSAGEM_DA_ACAO_FORA_DO_GRUPO), 400, { requestId });
   }
 
   // ── A ETAPA DE PERDA EXIGE MOTIVO — RECUSADA NO CADASTRO (#4297) ───────────

@@ -124,6 +124,20 @@ describe("gravarMensagemDeGrupo", () => {
     });
   });
 
+  it("Berseba: a reply keeps the quoted id and text (the offer a group 'eu quero' answers)", async () => {
+    const d = db(ligado());
+    await gravarMensagemDeGrupo(
+      d,
+      entrada({ body: "Eu quero!", citacao: { id: "true_1@g.us_3EB0A1B2C3D4E5F6A7B8_x@c.us", texto: "Batom R$ 39,90" } }),
+    );
+    expect(d.inserirMensagem.mock.calls[0]![0]!.metadata).toEqual({
+      raw_type: "chat",
+      group_sender: { name: "Maria", phone: "+5521999990000", lid: null },
+      reply_to_external_id: "true_1@g.us_3EB0A1B2C3D4E5F6A7B8_x@c.us",
+      reply_to_body: "Batom R$ 39,90",
+    });
+  });
+
   it("mensagem sem texto e sem mídia é ignorada", async () => {
     const d = db(ligado());
     await expect(gravarMensagemDeGrupo(d, entrada({ body: null }))).resolves.toBe("vazia");

@@ -49,6 +49,13 @@ export interface EntradaDeGrupo {
   mencoes?: RemetenteDeGrupo[];
   rawType: string | null;
   /**
+   * Berseba (group "eu quero", `./pedido-no-privado.berseba.ts`): the message this one replies to
+   * ("responder em cima"), as the provider sent it. Kept in `metadata.reply_to_external_id` and,
+   * when the payload carries it, the quoted text in `metadata.reply_to_body` (the key the 1:1
+   * ingest already writes). Absent = `metadata` exactly as before.
+   */
+  citacao?: { id: string; texto: string | null } | null;
+  /**
    * O provedor anunciou mídia mas não mandou a URL. A conversa individual grava
    * essa mensagem mesmo assim (`!texto && !mediaUrl && !hasMedia` é o descarte
    * dela); o grupo segue a mesma régua para não perder a foto que chegou sem link.
@@ -207,6 +214,8 @@ export async function gravarMensagemDeGrupo(
       raw_type: e.rawType,
       ...(remetente?.success ? { group_sender: remetente.data } : {}),
       ...(mencoes.length > 0 ? { [CHAVE_DAS_MENCOES]: mencoes } : {}),
+      ...(e.citacao ? { reply_to_external_id: e.citacao.id } : {}),
+      ...(e.citacao?.texto ? { reply_to_body: e.citacao.texto } : {}),
     },
   });
   if (resultado.status === "duplicada") return "duplicada";

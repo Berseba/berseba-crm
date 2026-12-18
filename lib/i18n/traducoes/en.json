@@ -1,4 +1,9 @@
 {
+  "Quando chegar mensagem num grupo ligado": "When a message arrives in an enabled group",
+  "Nome do grupo": "Group name",
+  "Texto da oferta respondida": "Text of the offer being answered",
+  "Nome de quem escreveu no grupo": "Name of who wrote in the group",
+  "O gatilho “mensagem num grupo” não envia nada ao cliente: use etiqueta, mover o card, tarefa, avisar a equipe ou webhook. A mensagem no privado sai como sugestão para alguém aprovar.": "The “message in a group” trigger sends nothing to the customer: use a tag, move the card, a task, notify the team or a webhook. The private message goes out as a suggestion for someone to approve.",
   "Enviar WhatsApp por integração (só envio)": "Send WhatsApp through an integration (send only)",
   "Escolha o número que vai enviar.": "Choose the number that will send.",
   "O token só envia texto por este número. Ele não lê nem altera nada no CRM.": "The token only sends text through this number. It cannot read or change anything in the CRM.",

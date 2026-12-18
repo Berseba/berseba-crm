@@ -44,6 +44,8 @@ export const TRIGGER_LABELS: Record<TriggerEvent, string> = {
   // trigger filters: the AI and automations also send, and do not trigger it
   // (unless the rule has an explicit "Origem do envio" condition).
   "message.sent": "Mensagem enviada pela equipe",
+  // Berseba: a message someone wrote in a group enabled under Conexões › Grupos.
+  "message.group_received": "Quando chegar mensagem num grupo ligado",
   // A frase é do ponto de vista de quem RECEBE o aviso: a falha é do envio, e
   // é ela que manda o integrador verificar. "não for entregue" cobre os dois
   // caminhos que emitem (recusa da plataforma e pré-voo), sem prometer que a
