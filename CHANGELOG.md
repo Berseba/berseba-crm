@@ -8,6 +8,14 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [2.29.3] — 2026-12-18
+
+### Corrigido
+
+- **A lista de espera do salão diz com quem é o horário e não chama de madrugada** No salão com agenda no avec, a mensagem "Abriu um horário da lista de espera" agora sempre diz o nome da profissional, também quando a cliente aceita qualquer uma. Antes ela podia aceitar sem saber com quem seria. As ofertas saem só das 8h às 20h, mesmo com o número liberado 24 horas para a IA responder: de madrugada o prazo vencia enquanto a cliente dormia e o horário contava como recusado. O botão "Procurar agora" continua funcionando a qualquer hora.
+
+  Ao cancelar um horário, a ferramenta agora lembra a IA de que o horário novo escolhido pela cliente ainda precisa ser marcado. Antes, um pedido de troca podia virar só o cancelamento do horário antigo.
+
 ## [2.29.2] — 2026-12-16
 
 ### Corrigido
@@ -9953,7 +9961,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/berseba/berseba-crm/compare/v2.29.2...HEAD
+[Não lançado]: https://github.com/berseba/berseba-crm/compare/v2.29.3...HEAD
+[2.29.3]: https://github.com/berseba/berseba-crm/compare/v2.29.2...v2.29.3
 [2.29.2]: https://github.com/berseba/berseba-crm/compare/v2.29.1...v2.29.2
 [2.29.1]: https://github.com/berseba/berseba-crm/compare/v2.29.0...v2.29.1
 [2.29.0]: https://github.com/berseba/berseba-crm/compare/v2.28.0...v2.29.0
