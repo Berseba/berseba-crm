@@ -886,6 +886,8 @@ async function ingerirMensagemDeGrupo(
       // no payload de qualquer mensagem de grupo, e o eco de um envio nosso
       // também tem as menções que o celular escreveu.
       mencoes: mencoesDoGrupo(p),
+      // Berseba: the offer a group "eu quero" answers (`lib/grupos/pedido-no-privado.berseba.ts`).
+      citacao: citacaoDoPayload(p),
       rawType: p.type ?? null,
     });
   } catch (err) {
@@ -1100,6 +1102,9 @@ function citacaoDoPayload(p: WahaPayload): { id: string; texto: string | null } 
     textoNaoVazio(direto?.body) ??
     textoNaoVazio(citada?.conversation) ??
     textoNaoVazio(objetoSimples(citada?.extendedTextMessage)?.text) ??
+    // Berseba: an offer posted as a photo or video is quoted by its caption.
+    textoNaoVazio(objetoSimples(citada?.imageMessage)?.caption) ??
+    textoNaoVazio(objetoSimples(citada?.videoMessage)?.caption) ??
     null;
   return { id, texto };
 }
