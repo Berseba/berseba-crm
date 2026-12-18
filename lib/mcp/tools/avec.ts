@@ -874,13 +874,23 @@ const cancelShape = {
   ),
 };
 
+/**
+ * Said with every cancel that worked. A client who took a new time and asked to drop the old one
+ * had only the old one dropped, and her new time went to someone else (2026-12-16).
+ */
+const SO_CANCELOU =
+  "isto só cancelou, não marcou nada. Se ela escolheu outro dia ou hora nesta conversa e você " +
+  "ainda não marcou, busque com avec_free_slots e marque com avec_book agora, antes de " +
+  "responder. Se já marcou, não marque de novo.";
+
 export const avecCancel: McpToolDefinition<typeof cancelShape> = {
   name: "avec_cancel",
   description:
     "Cancela um agendamento da cliente DESTA conversa no avec. Pedido claro de cancelar, ou não " +
     "vem e remarca depois: cancele direto, sem perguntar de novo. Só \"não\" ou dúvida: ofereça " +
     "remarcar antes. Use o appointment_id de avec_my_appointments. Visitas em dias diferentes: a " +
-    "do lembrete respondido, ou pergunte qual. Visita de várias etapas no dia: cancela todas.",
+    "do lembrete respondido, ou pergunte qual. Cancela todas as etapas. Troca de hora: " +
+    "avec_reschedule.",
   inputSchema: cancelShape,
   category: "write",
   requiresRole: "ai_operator",
@@ -917,7 +927,7 @@ export const avecCancel: McpToolDefinition<typeof cancelShape> = {
       });
       // The freed slot may be someone's on the waitlist.
       dispararBuscaDaEspera(ctx.organizationId);
-      return { ok: true, appointment_id: result.id, status: result.status };
+      return { ok: true, appointment_id: result.id, status: result.status, aviso: SO_CANCELOU };
     });
   },
 };
@@ -984,6 +994,7 @@ async function cancelVisit(
       ok: true,
       visita_cancelada: cancelled.map((a) => ({ ...appointmentView(a), data_br: dataBr(a.date) })),
       total: cancelled.length,
+      aviso: SO_CANCELOU,
     };
   }
   // Nothing cancelled for sure: the same answer as a one-service cancel, but a cancel that may

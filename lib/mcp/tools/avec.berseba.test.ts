@@ -464,7 +464,11 @@ describe("request shape", () => {
     expect(call.url.pathname).toBe(`/v1/appointments/${APPOINTMENT.id}/cancel`);
     expect(call.body).toEqual({ phone: "+5514999990001", reason: "Ficou doente" });
     expect(call.headers["Idempotency-Key"]).toMatch(/^avec:job-1:avec_cancel:[0-9a-f]{16}$/);
-    expect(r).toEqual({ ok: true, appointment_id: APPOINTMENT.id, status: "cancelled" });
+    expect(r).toMatchObject({ ok: true, appointment_id: APPOINTMENT.id, status: "cancelled" });
+    // A new time she chose is not booked by a cancel: the answer says so (2026-12-16).
+    expect(String(r.aviso)).toMatch(/ainda não marcou.*avec_book/);
+    // Booked first, cancelled after: never a second booking.
+    expect(String(r.aviso)).toMatch(/Se já marcou, não marque de novo/);
   });
 
   it("avec_confirm confirms her whole day and answers it", async () => {
@@ -955,6 +959,7 @@ describe("a visit of several bookings", () => {
     expect(new Set(posts().map((c) => c.headers["Idempotency-Key"])).size).toBe(3);
     expect(posts()[0]!.body).toEqual({ phone: "+5514999990001", reason: "Viagem" });
     expect(r).toMatchObject({ ok: true, total: 3 });
+    expect(String(r.aviso)).toMatch(/avec_book/);
     expect(JSON.stringify(r)).not.toMatch(/Ana Teste|99999-0001|client_/);
   });
 
