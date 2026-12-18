@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/select";
 import { Plus, Trash, CaretUp, CaretDown } from "@/lib/ui/icons";
 import { acoesQueFechamLaco, createAutomationRuleSchema, TRIGGER_EVENTS } from "@/lib/schemas/webhooks";
+import { acoesForaDoGatilhoDeGrupo } from "@/lib/automation/mensagem-de-grupo.berseba";
 import {
   DIAS_MAX,
   DIAS_MIN,
@@ -161,6 +162,18 @@ const MESSAGE_SENT_FIELDS: CuratedField[] = [
   { value: "contact.tags", label: "Tags do contato", op: "contains", lista: true },
   { value: "lead.tags", label: "Tags do negócio aberto mais recente do contato", op: "contains", lista: true },
 ];
+/**
+ * Berseba: a message in an enabled group. The contact is the SENDER (never the group) and the lead
+ * is the sender's most recent open lead in any pipeline, as on `message.sent`.
+ */
+const GROUP_MESSAGE_FIELDS: CuratedField[] = [
+  { value: "event.body_preview", label: "Texto da mensagem", op: "contains" },
+  { value: "event.group_subject", label: "Nome do grupo", op: "contains" },
+  { value: "event.reply_to_body", label: "Texto da oferta respondida", op: "contains" },
+  { value: "event.sender_name", label: "Nome de quem escreveu no grupo", op: "contains" },
+  { value: "contact.tags", label: "Tags do contato", op: "contains", lista: true },
+  { value: "lead.tags", label: "Tags do negócio aberto mais recente do contato", op: "contains", lista: true },
+];
 const CONTACT_FIELDS: CuratedField[] = [
   { value: "contact.tags", label: "Tags do contato", op: "contains", lista: true },
   { value: "contact.name", label: "Nome do contato", op: "contains" },
@@ -198,6 +211,7 @@ export const CURATED_FIELDS: Record<TriggerEvent, CuratedField[]> = {
   "lead.assigned": LEAD_FIELDS,
   "message.received": MESSAGE_FIELDS,
   "message.sent": MESSAGE_SENT_FIELDS,
+  "message.group_received": GROUP_MESSAGE_FIELDS,
   // O que a regra quer filtrar numa falha é o MOTIVO (só o 131047, só o
   // timeout) e de QUEM é o contato — `event.erro.codigo` é o mesmo valor que a
   // coluna `messages.error_code` grava, então quem compara com o webhook da
@@ -1202,6 +1216,8 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                     as ações que regravam o lead: fechariam laço (#1528). */}
                 {(Object.keys(ACTION_LABELS) as ActionType[])
                   .filter((actionType) => !acoesQueFechamLaco(triggerEvent, [{ type: actionType }]).length)
+                  // Berseba: the group trigger offers no action that writes to the customer.
+                  .filter((actionType) => !acoesForaDoGatilhoDeGrupo(triggerEvent, [{ type: actionType }]).length)
                   .filter((actionType) => acaoOferecida(actionType, modulosLigados))
                   .map((actionType) => (
                     <SelectItem key={actionType} value={actionType}>

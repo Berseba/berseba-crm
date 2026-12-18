@@ -48,6 +48,13 @@ import {
   type SentMessage,
 } from "@/lib/automation/message-sent";
 import { lerEscolhaNoEnvio } from "@/lib/agenda/escolha-no-envio";
+import {
+  ACOES_DO_GATILHO_DE_GRUPO,
+  garantirContatoDoRemetente,
+  GROUP_MESSAGE_TRIGGER,
+  readGroupMessage,
+  type GroupMessage,
+} from "@/lib/automation/mensagem-de-grupo.berseba";
 import { ocultarProvaMetaNaResposta } from "@/lib/leads/prova-meta-lead-submitted";
 
 export const AUTOMATION_CONSUMER_KEY = "automation-rules";
@@ -100,6 +107,7 @@ export async function buildContext(
   admin: SupabaseClient,
   row: EventRow,
   sentMessage?: SentMessage,
+  groupMessage?: GroupMessage,
 ): Promise<Record<string, unknown>> {
   const context: Record<string, unknown> = { event: row.payload };
   // Admin client bypassa RLS — todo lookup filtra organization_id do evento
@@ -212,6 +220,16 @@ export async function buildContext(
         if (lead) context.lead = lead;
       }
     }
+  } else if (row.entity_kind === "message" && row.event_type === GROUP_MESSAGE_TRIGGER) {
+    // Berseba: a message in an enabled group. The event's contact is the GROUP's placeholder, so
+    // the context gets the SENDER (`mensagem-de-grupo.berseba.ts`) and the sender's most recent
+    // open lead in any pipeline, as on `message.sent`. Without a resolved sender there is no
+    // contact at all: never the group.
+    const g = groupMessage ?? (await readGroupMessage(admin, row));
+    context.event = g.ok ? g.event : { ...row.payload, contact_id: null, conversation_id: null };
+    if (g.ok && g.contactId) {
+      await hidratarRemetente(admin, context, org, g.contactId);
+    }
   } else if (row.entity_kind === "message" && row.entity_id) {
     const contactId = row.payload.contact_id as string | undefined;
     if (contactId) {
@@ -250,6 +268,32 @@ export async function buildContext(
     }
   }
   return context;
+}
+
+/** Berseba: the group sender's contact and most recent open lead (any pipeline). */
+async function hidratarRemetente(
+  admin: SupabaseClient,
+  context: Record<string, unknown>,
+  org: string,
+  contactId: string,
+): Promise<void> {
+  const { data: contact } = await admin
+    .from("contacts")
+    .select("*")
+    .eq("id", contactId)
+    .eq("organization_id", org)
+    .maybeSingle();
+  if (contact) context.contact = contact;
+  const { data: lead } = await admin
+    .from("crm_leads")
+    .select("*")
+    .eq("organization_id", org)
+    .eq("contact_id", contactId)
+    .eq("status", "open")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (lead) context.lead = ocultarProvaMetaNaResposta(lead as Record<string, unknown>);
 }
 
 /**
@@ -787,7 +831,30 @@ export async function runAutomationForEvent(
     }
   }
 
-  const context = await buildContext(admin, row, sentMessage);
+  // Berseba: a message in an enabled group. The event is replaced by the one read from the row,
+  // with the SENDER as its contact and no conversation (`mensagem-de-grupo.berseba.ts`), so every
+  // check below (personal contact, once per contact, the actions) sees the person, never the
+  // group. An action that writes to the customer never runs from this trigger.
+  let groupMessage: GroupMessage | undefined;
+  if (row.event_type === GROUP_MESSAGE_TRIGGER) {
+    groupMessage = await readGroupMessage(admin, row);
+    if (!groupMessage.ok) {
+      return { consumer_key: AUTOMATION_CONSUMER_KEY, status: "skipped", detail: groupMessage.reason };
+    }
+    row = { ...row, payload: groupMessage.event };
+    for (const rule of matched) {
+      const permitidas = (rule.actions ?? []).filter((a) => ACOES_DO_GATILHO_DE_GRUPO.has(a.type));
+      if (permitidas.length !== (rule.actions ?? []).length) {
+        logger.warn("[automation.engine] group trigger: an action that writes to the customer was skipped", {
+          rule_id: rule.id,
+          organization_id: row.organization_id,
+        });
+      }
+      rule.actions = permitidas;
+    }
+  }
+
+  const context = await buildContext(admin, row, sentMessage, groupMessage);
   // O pré-check acima só acha o contato pelo payload (`contact_id`/`conversation_id`).
   // O aniversário (`contact.birthday`) traz o contato em `entity_id`, e o evento de
   // negócio ou de compromisso traz o contato pelo lead/compromisso: o contexto
@@ -817,7 +884,7 @@ export async function runAutomationForEvent(
   // (fail-open, declarado no gate abaixo): calar por falta de leitura
   // esconderia automação legítima, e é o mesmo desfecho do evento de contato
   // pessoal indisponível.
-  const contatoIdDoEvento = (await contatoDoEvento(admin, row)) ?? contatoDoContexto(context);
+  let contatoIdDoEvento = (await contatoDoEvento(admin, row)) ?? contatoDoContexto(context);
 
   // ═══ OS FATOS DO CONTATO, UMA LEITURA POR AVALIAÇÃO (#3814) ═══
   //
@@ -911,6 +978,25 @@ export async function runAutomationForEvent(
       status: "ok",
       detail: detailDoBloqueio(barradasPeloLimite.map((b) => b.motivo)),
     };
+  }
+
+  // Berseba: a group sender who is not a contact yet becomes one only now, after a rule matched,
+  // so group chatter does not fill the contact list. Without a phone (an `@lid`-only sender) there
+  // is no contact: the actions that need one skip themselves (`no_contact`, `no_target`).
+  if (groupMessage?.ok && !context.contact) {
+    const criado = await garantirContatoDoRemetente(admin, row.organization_id, groupMessage.remetente);
+    if (criado) {
+      await hidratarRemetente(admin, context, row.organization_id, criado);
+      (context.event as Record<string, unknown>).contact_id = criado;
+      row.payload.contact_id = criado;
+      contatoIdDoEvento = criado;
+    } else {
+      logger.warn("[automation.engine] group trigger: sender has no phone; actions that need a contact are skipped", {
+        organization_id: row.organization_id,
+        event_id: row.id,
+        has_lid: groupMessage.remetente.lid !== null,
+      });
+    }
   }
 
   // Pré-checagem de postpone (throttle etc.): all-or-nothing ANTES de executar

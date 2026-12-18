@@ -1115,7 +1115,7 @@
         {
           "nome": "createAutomationRuleSchema",
           "origem": "@/lib/schemas",
-          "hash": "7f5ae4be2ea70bf9"
+          "hash": "43a57b348b53fc04"
         }
       ],
       "resposta": []

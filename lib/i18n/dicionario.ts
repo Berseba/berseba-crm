@@ -51,6 +51,11 @@ import { TEXTOS_AVISOS_DA_CENTRAL } from "./avisos-da-central";
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
 
 export const DICIONARIO: Traducoes = {
+  // Berseba: the group "eu quero" automation trigger (message.group_received).
+  "Quando chegar mensagem num grupo ligado": { es: "Cuando llegue un mensaje a un grupo activado" },
+  "Texto da oferta respondida": { es: "Texto de la oferta respondida" },
+  "Nome de quem escreveu no grupo": { es: "Nombre de quien escribió en el grupo" },
+  "O gatilho “mensagem num grupo” não envia nada ao cliente: use etiqueta, mover o card, tarefa, avisar a equipe ou webhook. A mensagem no privado sai como sugestão para alguém aprovar.": { es: "El disparador “mensaje en un grupo” no envía nada al cliente: usa etiqueta, mover la tarjeta, tarea, avisar al equipo o webhook. El mensaje privado sale como sugerencia para que alguien lo apruebe." },
   // Berseba: send-only WhatsApp token pinned to one number (settings/api-tokens).
   "Enviar WhatsApp por integração (só envio)": { es: "Enviar WhatsApp por integración (solo envío)" },
   "Escolha o número que vai enviar.": { es: "Elige el número que va a enviar." },

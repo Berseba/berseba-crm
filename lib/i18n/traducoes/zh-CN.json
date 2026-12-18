@@ -1,4 +1,9 @@
 {
+  "Quando chegar mensagem num grupo ligado": "启用的群组收到消息时",
+  "Nome do grupo": "群组名称",
+  "Texto da oferta respondida": "所回复优惠的文本",
+  "Nome de quem escreveu no grupo": "在群组中发消息的人的姓名",
+  "O gatilho “mensagem num grupo” não envia nada ao cliente: use etiqueta, mover o card, tarefa, avisar a equipe ou webhook. A mensagem no privado sai como sugestão para alguém aprovar.": "“群组消息”触发器不会向客户发送任何内容：请使用标签、移动卡片、任务、通知团队或 webhook。私聊消息会作为建议，由人工批准后发送。",
   "Enviar WhatsApp por integração (só envio)": "通过集成发送 WhatsApp（仅发送）",
   "Escolha o número que vai enviar.": "选择用于发送的号码。",
   "O token só envia texto por este número. Ele não lê nem altera nada no CRM.": "该令牌只能通过此号码发送文本，不能读取或修改 CRM 中的任何内容。",
