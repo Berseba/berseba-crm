@@ -123,7 +123,7 @@ function Prazos({ config }: { config: Config | null }) {
         </div>
       </div>
       <p className="text-sm text-text-muted">
-        {t("O prazo nunca passa do horário da vaga menos a folga. As mensagens só saem na janela de envio do número.")}
+        {t("O prazo nunca passa do horário da vaga menos a folga. As ofertas saem das 8h às 20h, dentro da janela de envio do número.")}
       </p>
       <Button onClick={() => salvar.mutate()} disabled={salvar.isPending}>
         {salvar.isPending ? t("Salvando…") : t("Salvar")}

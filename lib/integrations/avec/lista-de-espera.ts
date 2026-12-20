@@ -125,6 +125,20 @@ export function somarDias(data: string, dias: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** Offers go out from 8:00 until before 20:00, Brasília (agreed with the salon, 2026-11-19). */
+export const OFERTA_DE = 8;
+export const OFERTA_ATE = 20;
+
+/**
+ * Is it an hour to offer a slot? The number's own send window is not enough: the salon opens it
+ * for 24 hours so the agent can answer at night. On 2026-12-16 offers went out at 0:30, 2:40 and
+ * 4:40, and each deadline passed while the client slept, so the slot counted as refused.
+ */
+export function horaDeOfertar(agora: Date): boolean {
+  const hora = new Date(agora.getTime() - 3 * 3_600_000).getUTCHours();
+  return hora >= OFERTA_DE && hora < OFERTA_ATE;
+}
+
 /** The days to search for an entry today, or `null` when nothing of it is left ahead. */
 export function janelaDeBusca(
   inscricao: Pick<InscricaoAvec, "dataDe" | "dataAte" | "substituiData">,

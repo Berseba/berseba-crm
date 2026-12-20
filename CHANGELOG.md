@@ -8,6 +8,30 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [2.29.3] — 2026-12-18
+
+### Corrigido
+
+- **A lista de espera do salão diz com quem é o horário e não chama de madrugada** No salão com agenda no avec, a mensagem "Abriu um horário da lista de espera" agora sempre diz o nome da profissional, também quando a cliente aceita qualquer uma. Antes ela podia aceitar sem saber com quem seria. As ofertas saem só das 8h às 20h, mesmo com o número liberado 24 horas para a IA responder: de madrugada o prazo vencia enquanto a cliente dormia e o horário contava como recusado. O botão "Procurar agora" continua funcionando a qualquer hora.
+
+  Ao cancelar um horário, a ferramenta agora lembra a IA de que o horário novo escolhido pela cliente ainda precisa ser marcado. Antes, um pedido de troca podia virar só o cancelamento do horário antigo.
+
+## [2.29.2] — 2026-12-16
+
+### Corrigido
+
+- **Duas mensagens seguidas do cliente recebem resposta às duas** Quando o cliente mandava duas mensagens em sequência ("Bom dia" e, logo depois, a pergunta), o turno da primeira já lia a segunda, mas a instrução mandava responder só à primeira: o agente cumprimentava, e o turno da segunda era pulado porque um turno que a tinha visto já havia respondido. A pergunta ficava sem resposta. Agora o turno manda responder a todas as mensagens que viu depois da sua, pelo mesmo recorte que decide quem é pulado; com uma mensagem só, nada muda. Crédito: @angelusbr.
+
+- **Cancelamento claro no avec sem segunda pergunta** No salão com agenda no avec, quando a cliente pede claramente para cancelar (ou avisa que não vem e remarca depois), a IA cancela na hora e diz o dia cancelado. Antes ela perguntava de novo e, se a cliente não respondesse, o horário continuava ocupado. Quando há dúvida, ela ainda oferece remarcar primeiro.
+
+- **Confirmação do lembrete também depois de uma passagem para a equipe** No salão com agenda no avec, o "pode confirmar" em resposta ao lembrete da véspera agora também é confirmado quando foi a própria IA que passou a conversa para a equipe. Antes, só funcionava quando uma pessoa tinha assumido a conversa por conta própria. Contatos marcados como sempre atendimento humano, bloqueados, pessoais, internos ou que talvez tenham pedido para não receber mensagens continuam só com a equipe.
+
+## [2.29.1] — 2026-12-14
+
+### Corrigido
+
+- **The Atos classes tool explains each class status** For organizations that use the Atos agenda, the assistant now knows what each class status means (scheduled, attended, missed, cancelled) and that it can look up to seven days back to see whether a student came to a class. Nothing changes for other organizations.
+
 ## [2.29.0] — 2026-12-12
 
 ### Adicionado
@@ -9937,7 +9961,10 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/berseba/berseba-crm/compare/v2.29.0...HEAD
+[Não lançado]: https://github.com/berseba/berseba-crm/compare/v2.29.3...HEAD
+[2.29.3]: https://github.com/berseba/berseba-crm/compare/v2.29.2...v2.29.3
+[2.29.2]: https://github.com/berseba/berseba-crm/compare/v2.29.1...v2.29.2
+[2.29.1]: https://github.com/berseba/berseba-crm/compare/v2.29.0...v2.29.1
 [2.29.0]: https://github.com/berseba/berseba-crm/compare/v2.28.0...v2.29.0
 [2.28.0]: https://github.com/berseba/berseba-crm/compare/v2.27.0...v2.28.0
 [2.27.0]: https://github.com/berseba/berseba-crm/compare/v2.26.0...v2.27.0
