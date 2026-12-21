@@ -45,7 +45,7 @@ async function controlaPeloSetor(
   const { data: escopo, error } = await supabase.rpc("fn_conversation_sector_scope");
   if (error) throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
   const setores = new Set(
-    ((escopo ?? []) as { organization_id: string; sector_id: string }[])
+    (Array.isArray(escopo) ? (escopo as { organization_id: string; sector_id: string }[]) : [])
       .filter((s) => s.organization_id === ctx.organization_id)
       .map((s) => s.sector_id),
   );
