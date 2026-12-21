@@ -1,7 +1,7 @@
 /**
  * A manual contact opens no conversation when the organization has more than one number.
  *
- * Upstream's rule (`./conversa-ao-criar.ts`) opens the new contact's conversation on the
+ * Upstream's rule (`lib/contacts/conversa-ao-criar.ts`) opens the new contact's conversation on the
  * oldest number that can send. With one number that is the right one. With two, the oldest
  * wins by age, not by intent: at a clinic with one WhatsApp per unit, a contact typed in by
  * the Unit 1 desk got an empty conversation on the Unit 2 number, and the desk then opened
@@ -15,8 +15,8 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
-import { candidatosParaConversaNova, type CanalObservado } from "@/lib/channels/conversa-nova";
+import { ARCHIVED_AT, queryTolerantToMissingArchived } from "./archived";
+import { candidatosParaConversaNova, type CanalObservado } from "./conversa-nova";
 
 const COLUMNS = "id, provider, status, waha_session_name, metadata, phone_number";
 
@@ -40,5 +40,5 @@ export async function temMaisDeUmNumero(
     () => listar(false),
   );
   if (error) return false;
-  return candidatosParaConversaNova(data as CanalObservado[] | null).length > 1;
+  return candidatosParaConversaNova((data ?? []) as unknown as CanalObservado[]).length > 1;
 }

@@ -74,7 +74,7 @@ import { ensureConversation, sessaoProntaParaEnvio } from "@/lib/automation/star
 import { mensagemDoErro } from "@/lib/atendimento/erro-de-canal";
 import { logger } from "@/lib/logger";
 
-import { temMaisDeUmNumero } from "./varios-numeros.berseba";
+import { temMaisDeUmNumero } from "@/lib/channels/varios-numeros.berseba";
 
 /**
  * As portas que criam contato, e só elas.
@@ -120,7 +120,7 @@ export type DesfechoDaConversa =
   | { aberta: true; conversationId: string }
   | {
       aberta: false;
-      // Berseba: `varios_numeros` (see `./varios-numeros.berseba.ts`).
+      // Berseba: `varios_numeros` (see `lib/channels/varios-numeros.berseba.ts`).
       motivo: "varios_numeros" | "porta_nao_abre" | "sem_telefone" | "sem_sessao" | "falhou";
     };
 
@@ -139,7 +139,7 @@ export async function abrirConversaDoContatoNovo(
   if (!contato.phoneNumber) return { aberta: false, motivo: "sem_telefone" };
 
   try {
-    // Berseba: with two or more numbers the person picks one (`./varios-numeros.berseba.ts`).
+    // Berseba: with two or more numbers the person picks one (`lib/channels/varios-numeros.berseba.ts`).
     if (await temMaisDeUmNumero(supabase, contato.organizationId)) {
       return { aberta: false, motivo: "varios_numeros" };
     }

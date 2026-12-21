@@ -1,6 +1,6 @@
 /**
  * A manual contact opens no conversation when the organization has two or more numbers
- * (`./varios-numeros.berseba.ts`). With one number, upstream's behaviour stays.
+ * (`lib/channels/varios-numeros.berseba.ts`). With one number, upstream's behaviour stays.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
