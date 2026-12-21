@@ -73525,6 +73525,53 @@ comment on function public.comando_da_conversa(public.conversations)
 revoke execute on function public.comando_da_conversa(public.conversations) from public, anon;
 grant  execute on function public.comando_da_conversa(public.conversations) to authenticated, service_role;
 
+-- ---- comando_da_conversa em plpgsql, mesma regra (migration 9022) ----
+-- Berseba. Right after the definition it replaces, not at the end of the file
+-- (upstream appends there). Same rule, owner, SECURITY DEFINER and grants; only
+-- the language changes so the plan is kept across rows (662 ms -> 194 ms for
+-- 1,863 conversations, measured in production on 2026-12-21).
+create or replace function public.comando_da_conversa(public.conversations)
+returns text
+language plpgsql
+stable
+security definer
+set search_path = public
+as $comando$
+declare
+  v_comando text;
+begin
+  -- Dono, fim e trava decidem ANTES (`fn_comando_da_conversa`) e não passam
+  -- pelas perguntas abaixo: elas só alcançam o `automatico`, o único comando
+  -- que promete alguém respondendo. O bit da LINHA (contato_trava_humano), não
+  -- subconsulta a contacts (migration 0645, issue #2739).
+  v_comando := public.fn_comando_da_conversa(
+    $1.status,
+    $1.assigned_to_user_id,
+    $1.bot_silenced_until,
+    $1.contato_trava_humano,
+    false,
+    now(),
+    coalesce($1.is_group, false)
+  );
+  if v_comando <> 'automatico' then
+    return v_comando;
+  end if;
+  if not public.fn_org_tem_automatico($1.organization_id) then
+    return 'ninguem';
+  end if;
+  if not public.fn_automatico_da_conversa($1.organization_id, $1.channel_session_id, $1.contact_id) then
+    return 'aguardando';
+  end if;
+  return 'automatico';
+end;
+$comando$;
+
+comment on function public.comando_da_conversa(public.conversations)
+  is 'Campo calculado exposto pelo PostgREST: ?select=comando_da_conversa e ?comando_da_conversa=in.(...). Resolve o contato e carimba now(); a regra em si é fn_comando_da_conversa, e `automatico` é rebaixado a `ninguem` quando a organização não tem agente no ar (fn_org_tem_automatico) e a `aguardando` quando nenhum agente vai responder este número (fn_automatico_da_conversa) — issue #4012. SECURITY DEFINER desde a 0404 (issue #1571); parâmetro SEM NOME de propósito. Passa is_group desde a 0482. Berseba 9022: plpgsql (o plano fica guardado entre as linhas), mesma regra.';
+
+revoke execute on function public.comando_da_conversa(public.conversations) from public, anon;
+grant  execute on function public.comando_da_conversa(public.conversations) to authenticated, service_role;
+
 -- ─── (3) o mesmo fato como campo calculado, para o espelho TypeScript ───────
 -- A tela não pode recalcular `automatico` por conta própria e continuar
 -- dizendo "Automático atendendo" onde o banco já respondeu `aguardando`: é a
