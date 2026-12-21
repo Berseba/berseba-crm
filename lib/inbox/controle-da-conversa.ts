@@ -4,6 +4,8 @@ import { ApiError } from "@/lib/api/types";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { traduzir } from "@/lib/i18n/dicionario";
 
+import { controlaPeloSetor } from "./controle-do-setor.berseba";
+
 /**
  * O convite amplia leitura e resposta, não a autoridade sobre o atendimento.
  * Reusa a régua anterior ao convite, que também protege fn_conversation_assign.
@@ -13,7 +15,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 export async function exigirControleDaConversa(
   supabase: SupabaseClient,
   ctx: HandlerCtx,
-  conversa: { assigned_to_user_id: string | null },
+  conversa: { assigned_to_user_id: string | null; sector_id?: string | null },
 ): Promise<void> {
   if (ctx.actor.type !== "user" || conversa.assigned_to_user_id === ctx.actor.id) return;
   const { data, error } = await supabase.rpc("fn_can_view_conversation", {
@@ -21,6 +23,9 @@ export async function exigirControleDaConversa(
     p_assigned_to_user_id: conversa.assigned_to_user_id,
   });
   if (error) throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
-  if (data !== true) throw new ApiError(403, "forbidden", undefined, ctx.requestId,
+  if (data === true) return;
+  // Berseba: the own sector also controls in `own_and_sector` (`./controle-do-setor.berseba.ts`).
+  if (await controlaPeloSetor(supabase, ctx.organization_id, conversa.sector_id)) return;
+  throw new ApiError(403, "forbidden", undefined, ctx.requestId,
     traduzir("O convite permite responder, sem mudar o responsável ou encerrar o atendimento.", ctx.idioma ?? "pt-BR"));
 }
