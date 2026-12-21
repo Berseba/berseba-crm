@@ -74,6 +74,8 @@ import { ensureConversation, sessaoProntaParaEnvio } from "@/lib/automation/star
 import { mensagemDoErro } from "@/lib/atendimento/erro-de-canal";
 import { logger } from "@/lib/logger";
 
+import { temMaisDeUmNumero } from "./varios-numeros.berseba";
+
 /**
  * As portas que criam contato, e só elas.
  *
@@ -116,7 +118,11 @@ export interface ContatoRecemCriado {
  */
 export type DesfechoDaConversa =
   | { aberta: true; conversationId: string }
-  | { aberta: false; motivo: "porta_nao_abre" | "sem_telefone" | "sem_sessao" | "falhou" };
+  | {
+      aberta: false;
+      // Berseba: `varios_numeros` (see `./varios-numeros.berseba.ts`).
+      motivo: "varios_numeros" | "porta_nao_abre" | "sem_telefone" | "sem_sessao" | "falhou";
+    };
 
 /**
  * Abre (ou reabre) a conversa de um contato recém-criado — SE a regra da porta
@@ -133,6 +139,10 @@ export async function abrirConversaDoContatoNovo(
   if (!contato.phoneNumber) return { aberta: false, motivo: "sem_telefone" };
 
   try {
+    // Berseba: with two or more numbers the person picks one (`./varios-numeros.berseba.ts`).
+    if (await temMaisDeUmNumero(supabase, contato.organizationId)) {
+      return { aberta: false, motivo: "varios_numeros" };
+    }
     // `preferirTelefone` porque o gatilho desta porta é o telefone: sem a
     // preferência, a sessão mais antiga da organização decide, e numa org que
     // pareou Instagram antes do WhatsApp a conversa nasceria no canal que não
