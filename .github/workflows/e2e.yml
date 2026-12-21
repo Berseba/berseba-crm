@@ -1955,7 +1955,7 @@ jobs:
           }
           REDIS_IMAGE="$(pelo_espelho "$REDIS_IMAGE")"
           SRH_IMAGE="$(pelo_espelho "$SRH_IMAGE")"
-          WAHA_IMAGE="$(pelo_espelho "$WAHA_IMAGE")"
+          # Berseba: WAHA is our patched image on GHCR (set below from WAHA_TAG), not a Docker Hub one.
 
           docker run -d --name redis --network vps-fresca --network-alias redis \
             -p 6379:6379 "$REDIS_IMAGE"

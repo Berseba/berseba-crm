@@ -32,6 +32,11 @@ import { GOV_AGENT_A as ana, GOV_AGENT_B as bia, GOV_ORG as org, GOV_SESSION as 
 const provedor = vi.hoisted(() => ({ enviar: async (): Promise<{ externalId: string }> => ({ externalId: "x" }) }));
 
 vi.mock("@/lib/audit", async (original) => ({ ...(await original<object>()), audit: vi.fn() }));
+// Berseba: our "client still waiting" filter (devolucao-por-pendencia.berseba.ts) has its
+// own tests; this upstream invariant measures the sweep itself, so every row goes through.
+vi.mock("@/lib/escalacao/devolucao-por-pendencia.berseba", () => ({
+  filtrarClienteAguardando: async (_admin: unknown, vencidas: readonly unknown[]) => [...vencidas],
+}));
 vi.mock("@/lib/channels", async (original) => {
   const real = await original<typeof Canais>();
   return {
