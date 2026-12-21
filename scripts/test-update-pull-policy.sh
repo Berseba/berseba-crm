@@ -407,6 +407,18 @@ caso_waha() {
   [ "$PROVAS" -gt "$inicio" ] && [ "$FALHAS" -eq "$inicio_falhas" ]
 }
 
+# Berseba (issue #183): our kit's WAHA default is built from variables
+# (`$IMG_NS/$WAHA_IMAGEM_NOME:$WAHA_TAG_PADRAO`), not the literal this script reads
+# and rewrites. Prove the same update mechanism on a copy whose default is the
+# literal form; nothing else in the copy changes (checked with diff below).
+if [ -z "$(waha_padrao_do_kit "$KIT")" ] \
+   && grep -qF "printf '%s/%s:%s' \"\$IMG_NS\" \"\$WAHA_IMAGEM_NOME\" \"\$WAHA_TAG_PADRAO\"" "$KIT/_common.sh"; then
+  cp -RL "$KIT" "$TMP/kit-literal"
+  sed -i "s#printf '%s/%s:%s' \"\$IMG_NS\" \"\$WAHA_IMAGEM_NOME\" \"\$WAHA_TAG_PADRAO\"#printf '%s' 'devlikeapro/waha:latest-2026.11.1'#" "$TMP/kit-literal/_common.sh"
+  [ "$(diff "$KIT/_common.sh" "$TMP/kit-literal/_common.sh" | grep -c '^[<>]')" = 2 ] \
+    || { echo "FATAL: the literal copy of the kit differs in more than the WAHA default" >&2; exit 1; }
+  KIT="$TMP/kit-literal"
+fi
 WAHA_NOVO="$(waha_padrao_do_kit "$KIT")"
 [ -n "$WAHA_NOVO" ] || { echo "FATAL: não li o padrão do WAHA em $KIT/_common.sh" >&2; exit 1; }
 WAHA_PIN_VELHO=devlikeapro/waha:latest-2026.7.2
