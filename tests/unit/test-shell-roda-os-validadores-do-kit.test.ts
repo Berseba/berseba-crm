@@ -9,7 +9,7 @@
  * faz a próxima saída ficar vermelha.
  */
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -62,6 +62,8 @@ describe("test:shell", () => {
     );
     const release = local || "v1.91.0";
     for (const tag of [release, "v1.63.0"]) {
+      // Berseba: a tag with a vendored copy (tests/fixtures/kit) is read from it, never fetched.
+      if (existsSync(`tests/fixtures/kit/update-${tag}.sh.txt`)) continue;
       expect(output).toContain(`${remote} +refs/tags/${tag}:refs/tags/${tag}`);
     }
     expect(output).toContain(`CONFERENCIA_KIT_RELEASE=${release}\n`);

@@ -130,6 +130,10 @@ function passa(f: Filtro, linha: Record<string, unknown>): boolean {
   }
 }
 
+// Berseba: our "client still waiting" filter reads the database; here it lets every row through.
+vi.mock("@/lib/escalacao/devolucao-por-pendencia.berseba", () => ({
+  filtrarClienteAguardando: async (_admin: unknown, vencidas: readonly unknown[]) => [...vencidas],
+}));
 vi.mock("@/lib/env", () => ({ env: { INTERNAL_CRON_SECRET: "segredo-do-cron", INTERNAL_SECRET: "" } }));
 vi.mock("@/lib/audit", () => ({ audit: (...a: unknown[]) => auditar(...a) }));
 vi.mock("@/lib/logger", () => ({

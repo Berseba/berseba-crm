@@ -111,6 +111,8 @@ const EXCECOES: readonly Excecao[] = [
   "lib/event-log/register-handlers.ts -> propostas",
   "lib/followup/atendimento.ts -> revisao-por-km",
   "lib/inbox/painel-de-atendimento.ts -> propostas",
+  // Berseba: the voice-call report (Berseba Voz) writes call results into the cold-call funnel.
+  "lib/integrations/voz/report.ts -> cold-call",
   "lib/leads/encerramento.ts -> financeiro",
   "lib/leads/previsao.ts -> propostas",
   "lib/lgpd/export-collector.ts -> hotelaria",

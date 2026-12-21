@@ -191,9 +191,8 @@ describe("chat flutuante do funil", () => {
     montar();
     fireEvent.click(screen.getByRole("link", { name: /Quero saber o preço/ }));
     // O contato do mock está bloqueado: a frase é a mesma que o Inbox mostra.
-    expect(composerProps.ultimo?.blockedReason).toBe(
-      "Contato bloqueado — envio de mensagens desabilitado.",
-    );
+    // Berseba: an opted-out contact does not lock a person's composer (travas-do-composer.ts).
+    expect(composerProps.ultimo?.blockedReason).toBeNull();
     expect(composerProps.ultimo?.conversationId).toBe("conv-1");
   });
 

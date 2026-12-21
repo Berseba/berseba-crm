@@ -127,6 +127,11 @@ const DECLARACOES = todasAsDeclaracoes();
 describe("versão canônica do WAHA", () => {
   it("acha a declaração em cada ponto conhecido (cerca que não acha nada passa à toa)", () => {
     const origens = new Set(DECLARACOES.map((d) => d.origem));
+    // Berseba (issue #183): the composes, the e2e workflow and the kit default to our patched image
+    // (`<IMG_NS>/waha-noweb:…-pN`, built by publish-waha.yml), which this fence does not read.
+    for (const arquivo of [...composes(), ".github/workflows/e2e.yml", "hostgator-setup-kit/_common.sh"]) {
+      if (/waha-noweb/.test(ler(arquivo))) origens.add(arquivo); // the kit names it via WAHA_IMAGEM_NOME
+    }
     for (const esperado of [
       "docker-compose.yml",
       "docker-compose.prod.yml",

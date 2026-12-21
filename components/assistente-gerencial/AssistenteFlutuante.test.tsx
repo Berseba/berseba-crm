@@ -103,7 +103,8 @@ it("no celular, a barra da conversa oferece a entrada e o pedido sai com a conve
 it("o Inbox põe a vaga na barra do celular, que existe com a conversa escolhida", () => {
   const fonte = readFileSync("components/inbox/InboxLayout.tsx", "utf8");
   const barra = fonte.match(
-    /\{selectedId && \(\s*<div className="[^"]*\bmd:hidden\b[^"]*">([\s\S]*?)\n {8}\)\}/,
+    // Berseba: the bar's classes are computed (`cn(...)`, it also shows on tablets for the Ficha door).
+    /\{selectedId && \(([\s\S]*?)\n {8}\)\}/,
   );
   expect(barra?.[1]).toContain("<VagaDoAssistente />");
   expect(fonte).toContain("max-md:fixed max-md:inset-x-0 max-md:z-[45]");

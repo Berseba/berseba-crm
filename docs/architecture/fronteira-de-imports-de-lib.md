@@ -58,6 +58,7 @@ mover/reexportar fica para a limpeza do passivo, fora desta fatia.
 | `lib/contacts/diagnostico-do-contato.ts` | `crm-b2b` | normalizador puro de CNPJ (`crm-b2b/normalize`) |
 | `lib/conversoes/historico.ts` | `propostas` | utilitário de data no fuso (`data-no-fuso`) |
 | `lib/inbox/painel-de-atendimento.ts` | `propostas` | utilitário de data no fuso (`data-no-fuso`) |
+| `lib/integrations/voz/report.ts` | `cold-call` | Berseba: o relatório da ligação de voz (Berseba Voz) grava o resultado no funil de cold call (`regras`: resultados e configuração do funil) |
 | `lib/leads/previsao.ts` | `propostas` | utilitário de data no fuso (`data-no-fuso`) |
 | `lib/mcp/tools/evolucao.ts` | `propostas` | utilitário de data no fuso (`data-no-fuso`) |
 | `lib/prospecting/exportar.ts` | `propostas` | utilitário de data no fuso (`data-no-fuso`) |

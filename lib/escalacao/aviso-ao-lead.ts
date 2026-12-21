@@ -354,6 +354,8 @@ const FECHOS_TR = {
  * mesmo que o português, e nada além.
  */
 const ABERTURAS_FR: Record<MotivoDoAviso, readonly string[]> = {
+  // Berseba: the medical emergency guidance stays the fixed Portuguese text (192/SAMU), as in es/tr.
+  urgencia_medica: [ORIENTACAO_DE_EMERGENCIA_MEDICA],
   suspeita_de_opt_out: [
     "Compris. J'arrête de vous envoyer des messages automatiques ici.",
     "C'est noté : plus aucun message automatique ne sera envoyé à ce numéro.",

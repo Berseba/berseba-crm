@@ -4,6 +4,8 @@ import type { JobRow } from "@/lib/agent-engine/queue/queue";
 import { StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
 
 const mocks = vi.hoisted(() => ({ cancel: vi.fn(), fail: vi.fn(), discard: vi.fn(), caseDiscard: vi.fn(), note: vi.fn() }));
+// Berseba: the Mirae reminder requeue (ours) pulls the session watchdog; here it does nothing.
+vi.mock("@/lib/integrations/mirae/reminder-requeue", () => ({ requeueStaleMiraeReminder: async () => undefined }));
 vi.mock("@/lib/agent-engine/queue/queue", () => ({ cancelJob: mocks.cancel, failJob: mocks.fail }));
 vi.mock("@/lib/atendimento/descartar-followup-obsoleto", () => ({ descartarFollowupObsoleto: mocks.discard }));
 vi.mock("@/lib/atendimento/descartar-resposta-de-caso", () => ({ descartarRespostaDeCasoObsoleta: mocks.caseDiscard }));
