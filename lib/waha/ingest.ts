@@ -22,6 +22,7 @@ import { marcarConversaComMensagem } from "@/lib/channels/marcar-conversa";
 import { gravarReacaoDeMensagem } from "@/lib/channels/reacao";
 import { aplicarEfeitosPosEntrada } from "@/lib/channels/pos-entrada";
 import { ORIGEM_DO_WHATSAPP_OPERADOR } from "@/lib/channels/origem-do-negocio";
+import { marcarConversaIniciadaPeloCelular } from "@/lib/channels/conversa-iniciada-pelo-celular";
 import { garantirLeadDaConversa } from "@/lib/leads/nascimento-do-lead";
 import {
   MOTIVO_COMANDO_OFF,
@@ -54,7 +55,7 @@ import { ackToStatus } from "@/lib/types/messaging";
 import { fraseDaFalhaDeCanal } from "@/lib/channels/frases-de-falha";
 import { emitirFalhaDeEntrega, telefoneDoEmbed, type EmbedDoContato } from "@/lib/messaging/falha-de-entrega";
 import type { WahaEnvelope, WahaPayload } from "@/lib/waha/envelope";
-import { bareWaMessageId, chatIdFromWaMessageId, wahaEchoExternalIds } from "@/lib/waha/message-id";
+import { bareWaMessageId, chatIdFromWaMessageId, partesDoIdDeMensagem, wahaEchoExternalIds } from "@/lib/waha/message-id";
 import { logger } from "@/lib/logger";
 import { numeroJaAquecido } from "@/lib/ai/pacing-knobs";
 import { nomeDeArquivoLimpo } from "@/lib/messaging/media/nome-de-arquivo";
@@ -1645,6 +1646,17 @@ async function nascerLeadDaConversaPeloCelular(
       origem: ORIGEM_DO_WHATSAPP_OPERADOR,
       channelSessionId: session.id,
     });
+    // #6462: com a conexão em `quando_responder`, a fala do operador não cria o
+    // card — mas a conversa começou por ela. A marca fica gravada na conversa
+    // para o card que nascer na resposta do contato manter a origem
+    // `whatsapp_operador` (ver `lib/channels/conversa-iniciada-pelo-celular.ts`).
+    if (!nascimento.criado && nascimento.motivo === "aguardando_resposta_do_contato") {
+      await marcarConversaIniciadaPeloCelular(
+        admin as unknown as SupabaseClient,
+        session.organization_id,
+        conversationId,
+      );
+    }
     logger.info(
       nascimento.criado
         ? "waha.ingest: lead criado a partir do celular"
@@ -1706,8 +1718,10 @@ async function handleOutboundFromUserPhone(
   // como `fromMe`, e só o dedup por `external_id` a reconhece como nossa.
   const grupo = grupoDoEnvio(p, chatId);
   if (!p.id) return;
-  // O pino não tem `body` nem mídia: sem a terceira condição ele era descartado aqui.
-  if (!p.body && !localizacaoDoPayload(p) && !mediaUrlOf(p) && !p.hasMedia) return;
+  // NOWEB may only include a contact card or location inside _data.message.
+  // The nested contact fields are untyped, so only accept a readable body.
+  const texto = bodyOf(p);
+  if ((typeof texto !== "string" || !texto) && !mediaUrlOf(p) && !p.hasMedia) return;
 
   // ── O CONVITE DE EQUIPE NÃO VIRA ATENDIMENTO ────────────────────────────
   //
@@ -1721,7 +1735,7 @@ async function handleOutboundFromUserPhone(
   // nada no schema guarda o id de um envio direto, e o link só existe num
   // convite. Vale também para o convite colado à mão no celular.
   // Sem telefone e sem corpo no log, pela mesma regra do corte do aviso.
-  if (levaLinkDeConvite(bodyOf(p))) {
+  if (levaLinkDeConvite(texto)) {
     logger.info("[ingest] eco de convite de equipe ignorado", {
       organizationId: session.organization_id,
       sessionId: session.id,
@@ -1851,7 +1865,7 @@ async function handleOutboundFromUserPhone(
   // Comando de controle vindo do celular (`#on`/`#off`). Só a mensagem INTEIRA
   // conta (ver `lib/escalacao/comando-de-canal.ts`). Reconhecer não é aplicar:
   // quem decide se vale é o interruptor do agente, lá embaixo.
-  const comando = lerComandoDeControle(bodyOf(p));
+  const comando = lerComandoDeControle(texto);
 
   // Berseba (#57, BERSEBA.md): the echo of our own send is born FLAGGED, so the
   // `message.sent` automation trigger never reads it as a phone reply. Decided
@@ -1877,7 +1891,7 @@ async function handleOutboundFromUserPhone(
     admin,
     session.organization_id,
     session.id,
-    bodyOf(p),
+    texto,
   );
   const aparelhoIgnorado =
     casouComALista &&
@@ -1897,7 +1911,7 @@ async function handleOutboundFromUserPhone(
       direction: "outbound",
       status: "sent",
       ack: p.ack ?? null,
-      body: bodyOf(p),
+      body: texto,
       media_url: mediaUrlOf(p),
       media_mime: mediaMimeOf(p),
       sent_via: aparelhoIgnorado ? "automation" : "external_device",
@@ -2179,6 +2193,24 @@ export async function handleAck(
     .in("status", antes);
   if (error) {
     logger.warn("waha.ingest: aviso de entrega não gravado", { detail: error.message });
+  }
+
+  // ACK 1 numa linha que já saiu (`status = sent`, `ack = 0`). O envio normal
+  // grava `sent`/`ack 0`; sem este caminho o aviso do servidor nunca entrava
+  // na linha (o `antes` acima só cobre `sending`) e o número parecia mudo por
+  // 20 min mesmo tendo CHEGADO ao servidor do WhatsApp. Grava só o ack: o
+  // status já é `sent`, e "chegou ao servidor" não é "o aparelho recebeu" —
+  // quem move para `delivered`/`read` continua sendo o ACK 2/3.
+  if (status === "sent") {
+    const { error: erroSoAck } = await admin
+      .from("messages")
+      .update({ ack })
+      .eq("organization_id", session.organization_id)
+      .in("external_id", candidates)
+      .eq("status", "sent");
+    if (erroSoAck) {
+      logger.warn("waha.ingest: ack de servidor não gravado", { detail: erroSoAck.message });
+    }
   }
 
   // Ordem das horas: entregue antes de lido. "Lido sem entregue antes" carimba
@@ -2523,11 +2555,30 @@ async function handleMessageEdited(
   const corpo = typeof p.body === "string" ? p.body : null;
   if (corpo === null) return;
 
+  const formas = formasDaMensagemOriginal(p.editedMessageId, p.from ?? "", p.fromMe);
+  const editadaEm = new Date().toISOString();
   await admin
     .from("messages")
-    .update({ body: corpo, edited_at: new Date().toISOString() })
+    .update({ body: corpo, edited_at: editadaEm })
     .eq("organization_id", session.organization_id)
-    .in("external_id", formasDaMensagemOriginal(p.editedMessageId, p.from ?? "", p.fromMe));
+    .in("external_id", formas);
+  // O ECO DA EDIÇÃO ASSINADA. A mensagem que o CRM manda com assinatura sai como
+  // `*Nome*\ntexto` e é gravada só como `texto`; a rota de edição reaplica a
+  // assinatura, e o eco devolve o texto COM ela. Sem esta segunda escrita o
+  // balão passava a mostrar `*Nome*` depois de editar. Só nas origens que o
+  // envio assina (humano no CRM e IA) — o que alguém digitou no celular
+  // começando com negrito fica como veio.
+  if (p.fromMe === true) {
+    const semLinha = semAssinatura(corpo);
+    if (semLinha !== corpo) {
+      await admin
+        .from("messages")
+        .update({ body: semLinha, edited_at: editadaEm })
+        .eq("organization_id", session.organization_id)
+        .in("external_id", formas)
+        .in("sent_via", ["user", "ai"]);
+    }
+  }
 }
 
 /**
@@ -2694,16 +2745,27 @@ async function handleReaction(admin: Admin, session: Session, p: WahaPayload): P
   // composto, e o chat pode vir em outro formato (`@lid` × `@c.us`) — o mesmo
   // par de candidatos do `handleAck` e da citação, mais o sufixo `_<cauda>`.
   const chat = p.to ?? chatIdFromWaMessageId(externalId) ?? p.from ?? "";
-  const cauda = bareWaMessageId(alvoId);
+  // Em grupo o alvo traz o participante no 4.º segmento: a mensagem é o 2.º
+  // depois do chat (`partesDoIdDeMensagem`), nunca o JID de quem reagiu.
+  const alvoPartes = partesDoIdDeMensagem(alvoId);
+  const cauda = alvoPartes.mensagem;
+  const chatDoAlvo = alvoPartes.chat ?? chat;
+  // As formas de chat (`@lid` × `@c.us`) saem do mesmo helper do ack e da
+  // citação, com a cauda da MENSAGEM; o `alvoId` cobre o id como veio.
+  const candidatosDoAlvo = [
+    ...new Set([alvoId, ...wahaEchoExternalIds(cauda, chat), ...wahaEchoExternalIds(cauda, chatDoAlvo)]),
+  ];
   const desfecho = await gravarReacaoDeMensagem(admin as unknown as SupabaseClient, {
     organizationId: session.organization_id,
     channelSessionId: session.id,
     externalId,
     alvoExternalId: alvoId,
-    candidatosDoAlvo: wahaEchoExternalIds(alvoId, chat),
+    candidatosDoAlvo,
     // Mesmo teto da resolução da citada: abaixo de 16 caracteres o LIKE
-    // casaria outra mensagem por coincidência em vez de achar esta.
-    sufixoDoAlvo: cauda.length >= 16 ? `_${cauda}` : null,
+    // casaria outra mensagem por coincidência em vez de achar esta. Um JID na
+    // cauda (alvo sem id de mensagem) nunca vira sufixo: casaria o participante
+    // em todas as mensagens dele na sessão.
+    sufixoDoAlvo: cauda.length >= 16 && !cauda.includes("@") ? `_${cauda}` : null,
     // `text` vazio é a REMOÇÃO do gesto — o caso que apaga a linha anterior.
     emoji: typeof miolo?.text === "string" ? miolo.text.trim() : null,
     author: autor,

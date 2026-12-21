@@ -47,6 +47,11 @@ export interface AtendimentoConfig {
   conversation_stays_with_attendant: boolean;
   /** "Assumir preenche a carteira do cliente sem dono" — desligado é o padrão do produto. */
   claim_fills_empty_carteira: boolean;
+  /**
+   * #3937 (o resto da issue) — conversa de contato `fornecedor` entra no rodízio?
+   * Desligado é o padrão do produto: o fornecedor fica sem dono, no Inbox.
+   */
+  distribuir_contato_fornecedor: boolean;
   /** Minutos de silêncio da IA após resposta pelo celular. `null` = o padrão de 60. */
   manual_reply_silence_minutes: number | null;
   /** Berseba: a phone reply counts as the team's answer in the handoff return. Off by default. */
@@ -141,7 +146,7 @@ const VISIBILIDADE_COPY: Record<VisibilityMode, { titulo: string; corpo: string 
   own_and_sector: {
     titulo: "Os seus e os do seu setor",
     corpo:
-      "O atendente vê a própria carteira e as conversas que estão no setor dele, inclusive as que estão com um colega do mesmo setor — é o modo para cobrir férias e ausências. As conversas dos outros setores continuam fora do alcance dele.",
+      "O atendente vê a própria carteira, as conversas que estão no setor dele e os negócios cujo responsável está num setor em comum com o dele — é o modo para cobrir férias e ausências. As conversas e os negócios dos outros setores continuam fora do alcance dele.",
   },
 };
 
@@ -359,7 +364,7 @@ export function AtendimentoForm({
             className="rounded-md border border-border bg-muted/40 p-3 text-xs"
           >
             {t(
-              "Este modo usa os setores de atendimento: quem não está em nenhum setor vê só as conversas que são dele. No funil, os negócios continuam restritos aos seus.",
+              "Este modo usa os setores de atendimento: quem não está em nenhum setor vê só as conversas e os negócios que são dele. No funil, o negócio acompanha o setor do responsável; negócios sem responsável continuam com a gestão.",
             )}
           </p>
         ) : null}
@@ -554,6 +559,41 @@ export function AtendimentoForm({
             <span className="block text-xs text-muted-foreground">
               {t(
                 "Quem assume a conversa de um cliente sem carteira passa a ser o dono dele, e as outras conversas abertas dele, sem responsável, vão junto. Quem já tem dono não muda. Depois disso, só gerente ou admin tira o cliente da carteira, e a dona da carteira recebe a tarefa quando o cliente fala com outra pessoa da equipe. Indicado para quem vende por carteira.",
+              )}
+            </span>
+          </span>
+        </label>
+      </Card>
+
+      <Card className="space-y-4 p-4" data-testid="distribuir-contato-fornecedor">
+        <div>
+          <h2 className="text-sm font-semibold">
+            {t("A conversa de um fornecedor entra no rodízio?")}
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "Fornecedor é o contato marcado assim no cadastro: a promoção da operadora, o comunicado da companhia aérea, o recado do grupo comercial. Desligado, a conversa dele não recebe dono automático e fica na fila da Central, esperando alguém abrir.",
+            )}
+          </p>
+        </div>
+        <label className="flex cursor-pointer items-start gap-3">
+          <input
+            type="checkbox"
+            data-testid="distribuir-contato-fornecedor-chave"
+            checked={form.distribuir_contato_fornecedor}
+            disabled={isPending}
+            onChange={(e) =>
+              setForm((f) => ({ ...f, distribuir_contato_fornecedor: e.target.checked }))
+            }
+            className="mt-1 h-4 w-4 shrink-0 accent-primary"
+          />
+          <span className="space-y-1">
+            <span className="block text-sm font-medium">
+              {t("Distribuir conversas de fornecedor entre a equipe")}
+            </span>
+            <span className="block text-xs text-muted-foreground">
+              {t(
+                "Ligado, o fornecedor entra no rodízio como qualquer cliente e ocupa carga e capacidade de quem recebe. O padrão é não distribuir: a conversa fica no Inbox, sem dono.",
               )}
             </span>
           </span>

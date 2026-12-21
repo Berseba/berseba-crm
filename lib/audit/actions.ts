@@ -78,12 +78,16 @@ export const AUDIT_ACTIONS = [
   // ── end of the Berseba block ─────────────────────────────────────────────
   // Módulo opcional `amigo` (#4227).
   "amigo.configured",
+  "feegow.configured",
+  "feegow.appointment_created",
+  "feegow.patient_created",
   "amigo.disconnected",
   "amigo.operation",
   "amigo.patient_linked",
   "amigo.synced",
   "cold_call.result",
   "cold_call.script_updated",
+  "cold_call.scripts_updated",
   "settings.agenda_presentation_updated",
   "ad_tracking_link.saved",
   "auth.login_success",
@@ -113,6 +117,10 @@ export const AUDIT_ACTIONS = [
   "nuvemshop.oauth_failed",
   "nuvemshop.webhook_received",
   "nuvemshop.webhook_invalid_signature",
+  "yampi.connected",
+  "yampi.disconnected",
+  "yampi.webhook_received",
+  "yampi.webhook_invalid_signature",
   "lead.created",
   "lead.updated",
   "lead.deleted",
@@ -328,6 +336,10 @@ export const AUDIT_ACTIONS = [
   "lgpd.redact_completed",
   "lgpd.redact_failed",
   "lgpd.tenant_redacted",
+  // A organização que o `store/redact` antigo deixou `redacted` voltou ao estado
+  // de antes (migration 9774, doc 564). Uma linha por organização, sem ator; o
+  // metadata diz o status restaurado e que os contatos anonimizados não voltam.
+  "lgpd.store_redact_org_restored",
   "lgpd.consent_changed",
   "lgpd.art12_notice_sent",
   "lgpd.manually_approved",
@@ -446,6 +458,10 @@ export const AUDIT_ACTIONS = [
   // Reescreve a URL da assinatura de webhook do canal social pela origem atual
   // (#2863): não arquiva a linha nem cria canal — só reconcilia o endereço.
   "channel.social_webhook_ressincronizado",
+  // Lê os comentários de um vídeo do canal de comentários do YouTube (#5756)
+  // e os grava como conversas na Inbox. A ação é sob demanda e auditada por
+  // conta, vídeo e quantas conversas novas entraram; nada de texto de comentário.
+  "channel.social_comments_read",
   "channel.ai_access_updated",
   // A lista de textos do aparelho que NÃO contam como "uma pessoa assumiu" (por canal).
   "channel.device_messages_ignored_updated",
@@ -469,6 +485,10 @@ export const AUDIT_ACTIONS = [
   "channel.historico_import_failed",
   "channel.historico_analysis_started",
   "channel.reconnected",
+  // Restart automático da sessão que dizia `WORKING` e estava muda (#5557):
+  // feito pelo vigia (`cron/channel-health`), com teto por sessão. Aparece no
+  // filtro do painel porque este array É o filtro.
+  "channel.session_restarted",
   // Duas ações distintas de propósito: `deleted` apagou a linha (canal virgem),
   // `archived` só a escondeu porque conversas/mensagens ainda a referenciam.
   // A auditoria precisa distinguir o que sumiu do que continua no banco.
@@ -643,6 +663,12 @@ export const AUDIT_ACTIONS = [
   // Rodada do cron que devolve ao agente o handoff parado além do prazo da
   // organização — só quando devolveu (ou falhou) alguma.
   "conversation.handoff_auto_return_run",
+  // Rodada do cron `nota-da-equipe` (#5348) que gravou nota em conversa
+  // conduzida pela equipe, ou falhou. Metadata só com contagens.
+  "lead.nota_da_equipe_run",
+  // A chave por empresa da mesma rotina (#5348): liga/desliga a leitura que
+  // gasta IA. Nasce desligada.
+  "settings.nota_da_equipe_updated",
   // A devolução AO RODÍZIO (issue #2985, fatia 1): a conversa que o rodízio
   // entregou e ninguém respondeu volta para a fila, e a pessoa fica fora dela
   // por 24 h. O par é o mesmo do handoff acima: uma linha por conversa devolvida
@@ -686,6 +712,14 @@ export const AUDIT_ACTIONS = [
   "pipeline.negocios_removidos",
   "system.update_requested",
   "system.update_finished",
+  "system.update_window_missed",
+  // O dono agenda a atualização para uma data e hora, troca o horário ou cancela;
+  // o agendamento pendente some quando alguém atualiza na hora (`update_now`) ou
+  // quando a regra de elegibilidade o torna impossível (`customized`,
+  // `already_installed`). O despacho em si audita `system.update_requested`.
+  "system.update_scheduled",
+  "system.update_schedule_cancelled",
+  "system.update_schedule_dismissed",
   // IA 360 · wave 2 — o retorno agendado deixou de ser exclusividade do motor e
   // virou capacidade configurável. `followup_enrollment.*` é o motor de FLUXOS;
   // estas duas são a PROMESSA avulsa (cron_jobs), que é outra coisa e precisava
@@ -1433,6 +1467,8 @@ export const AUDIT_ACTIONS = [
   // #3198, fatia 3: o contato da prospecção virou (ou foi ligado a) uma Empresa.
   "contacts.company_linked",
   "imports.companies_people",
+  // A24: o administrador desfez uma importação (metadata: só contagens e o que ficou, nunca nomes).
+  "imports.undone",
   // A chave de Mapas da organização (0504, Agente de IA › Provedores): gravada ou
   // trocada, e removida. O metadata diz O QUE mudou — nunca a chave.
   "ai.maps_credential_saved",
@@ -1906,6 +1942,20 @@ export const AUDIT_ACTIONS = [
   // Metadata com o convite, o canal, o destino MASCARADO e o desfecho — nunca o
   // telefone do convidado, pela mesma razão do aviso de caso.
   "member.invite_whatsapp_sent",
+  /**
+   * #5315 — a Loja Integrada entra no molde da Nuvemshop. O recebedor do
+   * webhook autentica pelo segredo combinado no header e registra na trilha
+   * cada desfecho que NÃO é sucesso (sem segredo, segredo ilegível, assinatura
+   * errada) mais o aviso aceito. Ações próprias, e não `channel.updated`, para
+   * que quem audita filtre pela plataforma sem ler metadata.
+   */
+  "loja_integrada.webhook_sem_segredo",
+  "loja_integrada.webhook_segredo_ilegivel",
+  "loja_integrada.webhook_invalid_signature",
+  "loja_integrada.webhook_received",
+  // #5315: a conexão salva pela tela (chave da loja + segredo cifrado). Metadata:
+  // a chave da loja e se o segredo foi trocado; nunca o segredo.
+  "loja_integrada.connected",
   // #4916 F3: o "Testar proxy" que PASSOU — grava a medição no canal e usou a
   // credencial guardada. Metadata: servidor, esquema e IP medido; nunca a senha.
   "channel.proxy_tested",
@@ -1931,6 +1981,27 @@ export const AUDIT_ACTIONS = [
   // do número novo chegou a voltar a zero: é a pergunta "por que este número
   // começou a prospectar no primeiro dia?" respondida sem abrir o histórico.
   "channel.numero_trocado",
+  // #6286 — a pessoa leu e aceitou o aviso de risco antes de mostrar o QR ou o
+  // código de pareamento. Topo: ator, organização e a sessão de canal em
+  // `resource_id`; metadata: o texto aceito e a versão (SHA-256) dele.
+  "channel.qr_risk_accepted",
+  // #1941 — o passo OPCIONAL de configuração pronta aplicou o blueprint que a
+  // pessoa aprovou na tela: ator, organização, id do blueprint, quantidade e
+  // títulos aplicados. Quem aplicou o quê fica respondível sem abrir a tabela.
+  "onboarding.blueprint_aplicado",
+  // Pular o passo opcional também é decisão (mesma razão de
+  // `onboarding.quadro_pulado`: sem rastro ninguém explica por que uma
+  // configuração pronta não foi aplicada).
+  "onboarding.blueprint_pulado",
+  // A mesma loja da Nuvemshop está conectada em duas organizações, e um webhook
+  // dela foi recusado com 409 em vez de ir para uma das duas. Sem organização no
+  // topo; metadata: `store_id` e o evento. Ver `lib/nuvemshop/loja-em-varias-empresas.ts`.
+  "nuvemshop.webhook_store_in_multiple_orgs",
+  // A loja foi conectada em OUTRA organização e esta linha a perdeu: número
+  // retirado, credenciais apagadas, status `disconnected`. Registrado na
+  // organização que perdeu a loja, só com ids (`resource_id` é a integração;
+  // metadata `store_id`). A trava do `store/redact` lê esta linha.
+  "nuvemshop.store_released_to_other_org",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

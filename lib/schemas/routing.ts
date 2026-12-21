@@ -129,6 +129,23 @@ export const routingConfigSchema = z.object({
    * `assumirPreencheCarteira()`; o banco não lê esta chave.
    */
   claim_fills_empty_carteira: z.boolean().default(false),
+  /**
+   * "Conversa de fornecedor entra no rodízio?" (#3937, o RESTO da issue).
+   * Desligado = o comportamento de sempre: o contato de `contact_type`
+   * `fornecedor` (promoção de operadora, comunicado de companhia aérea, recado
+   * de grupo comercial — issue #3005) não recebe dono automático e a conversa
+   * fica na fila da Central, com o pedido fechado em
+   * `skipped_contato_fornecedor`.
+   *
+   * Ligado: o fornecedor é distribuído como qualquer cliente. A recusa era
+   * INCONDICIONAL até esta chave existir; o padrão é `false` justamente para
+   * que quem já está em produção não mude de comportamento sem pedir.
+   *
+   * Quem lê é o worker (`lib/routing/worker.ts`), no MESMO ponto do filtro do
+   * contato — depois do pessoal, que continua fora nas duas posições. O banco
+   * não lê esta chave: quem decide a distribuição é o worker.
+   */
+  distribuir_contato_fornecedor: z.boolean().default(false),
 });
 export type RoutingConfig = z.infer<typeof routingConfigSchema>;
 
@@ -285,6 +302,13 @@ export const atendimentoConfigPatchSchema = routingConfigSchema.extend({
   phone_reply_counts_as_team: z.boolean().optional(),
   /** Opcional pela mesma razão: cliente antigo não desliga nem liga o ajuste por omissão. */
   claim_fills_empty_carteira: z.boolean().optional(),
+  /**
+   * Opcional pela mesma razão das outras chaves, e aqui a omissão pesa MAIS:
+   * um cliente antigo da API que só conhece o modo de roteamento não pode
+   * começar a distribuir fornecedor por descuido — nem parar de distribuir, se
+   * a organização ligou o interruptor de propósito.
+   */
+  distribuir_contato_fornecedor: z.boolean().optional(),
   /** Opcional pela mesma razão: cliente antigo não volta o prazo para 60 por omissão. */
   manual_reply_silence_minutes: z
     .number()
@@ -324,7 +348,8 @@ export type AtendimentoConfigPatch = z.infer<typeof atendimentoConfigPatchSchema
  * (o provedor de IA mora nele) e, para o que veio OMITIDO do corpo —
  * `visibility_mode`, `esconder_contatos_de_outros_vendedores`,
  * `handoff_return_after_minutes`, `conversation_stays_with_attendant`,
- * `claim_fills_empty_carteira`, `manual_reply_silence_minutes` e `unanswered_return_minutes` —, preserva o que já
+ * `claim_fills_empty_carteira`, `distribuir_contato_fornecedor`,
+ * `manual_reply_silence_minutes` e `unanswered_return_minutes` —, preserva o que já
  * valia. Um cliente antigo, que só conhece o modo de roteamento, não pode
  * desligar a restrição de visibilidade nem a devolução automática por omissão.
  */
@@ -339,6 +364,7 @@ export function mesclarSettingsDeAtendimento(
     handoff_return_after_minutes,
     conversation_stays_with_attendant,
     claim_fills_empty_carteira,
+    distribuir_contato_fornecedor,
     manual_reply_silence_minutes,
     unanswered_return_minutes,
     phone_reply_counts_as_team,
@@ -357,6 +383,8 @@ export function mesclarSettingsDeAtendimento(
       conversation_stays_with_attendant ?? routingAtual.conversation_stays_with_attendant,
     claim_fills_empty_carteira:
       claim_fills_empty_carteira ?? routingAtual.claim_fills_empty_carteira,
+    distribuir_contato_fornecedor:
+      distribuir_contato_fornecedor ?? routingAtual.distribuir_contato_fornecedor,
     manual_reply_silence_minutes:
       manual_reply_silence_minutes !== undefined
         ? manual_reply_silence_minutes
@@ -405,12 +433,19 @@ export function mesclarSettingsDeAtendimento(
   return { settings, routing, destino_do_handoff: destinoDoHandoffDaOrg(settings) };
 }
 
-/** Uma janela de disponibilidade: dow 0=domingo … 6=sábado, "HH:MM"–"HH:MM". */
+/**
+ * O FIM de uma janela aceita também `24:00`: a meia-noite seguinte, que é como
+ * se escreve "até o fim do dia" (#6584). Só o fim — uma janela não COMEÇA às
+ * 24:00. Quem lê o fim é `minutoDoFimDaJanela` (lib/routing/eligibility.ts).
+ */
+const HHMM_FIM = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
+
+/** Uma janela de disponibilidade: dow 0=domingo … 6=sábado, "HH:MM"–"HH:MM" (fim até "24:00"). */
 export const scheduleWindowSchema = z
   .object({
     dow: z.number().int().min(0).max(6),
     start: z.string().regex(HHMM, "start deve ser HH:MM"),
-    end: z.string().regex(HHMM, "end deve ser HH:MM"),
+    end: z.string().regex(HHMM_FIM, "end deve ser HH:MM (ou 24:00, o fim do dia)"),
   })
   .refine((w) => w.start < w.end, { message: "start deve ser antes de end" });
 export type ScheduleWindow = z.infer<typeof scheduleWindowSchema>;
