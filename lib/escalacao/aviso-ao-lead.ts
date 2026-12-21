@@ -123,6 +123,33 @@ export const ORIENTACAO_DE_EMERGENCIA_MEDICA =
   "agora. Uma pessoa da equipe vai falar com você em seguida.";
 
 /**
+ * Quem recebe a conversa quando ela troca de mãos (#5328).
+ *
+ * A distinção é um PARÂMETRO, nunca uma leitura do texto: quem sabe o destino é
+ * quem está passando a conversa, e adivinhar por palavra ("pessoa", "time") é
+ * como o aviso de humano acabou saindo numa troca entre dois agentes de IA.
+ */
+export type DestinoDaTroca = "humano" | "agente_de_ia";
+
+/**
+ * A troca merece aviso ao cliente? SÓ quando ele passa a falar com uma PESSOA.
+ *
+ * Entre dois agentes de IA do mesmo número nada muda para o cliente: ele
+ * continua sendo atendido pelo mesmo WhatsApp, segundos depois. Anunciar
+ * "vou te passar para quem cuida desse assunto" ali promete uma transferência
+ * para gente que não vai acontecer — e o cliente descobre isso na pergunta
+ * seguinte do outro agente (#5328, medido em 26/11/2026).
+ *
+ * A frase de passagem para humano NÃO sai do catálogo por causa disto: ela
+ * continua em `textoDoAviso` e continua sendo enviada quando o destino é
+ * `humano`; o que muda é só a troca IA→IA deixar de pedir o anúncio.
+ */
+export function trocaPedeAvisoAoCliente(destino: DestinoDaTroca): boolean {
+  return destino === "humano";
+}
+
+
+/**
  * ═══ POR QUE HÁ VARIANTES, E POR QUE ELAS SÃO SORTEADAS PELO LEAD ═══
  *
  * Porque um texto FIXO se veta sozinho. O `spinningGate` da cadeia de envio
@@ -321,13 +348,66 @@ const FECHOS_TR = {
   ],
 } as const;
 
+/**
+ * OS MESMOS avisos em francês, pela mesma razão do espanhol e do turco. Tratamento
+ * por "vous", que é o de uma empresa com o cliente, e sem prazo: o fecho promete o
+ * mesmo que o português, e nada além.
+ */
+const ABERTURAS_FR: Record<MotivoDoAviso, readonly string[]> = {
+  // Berseba: the medical emergency guidance stays the fixed Portuguese text (192/SAMU), as in es/tr.
+  urgencia_medica: [ORIENTACAO_DE_EMERGENCIA_MEDICA],
+  suspeita_de_opt_out: [
+    "Compris. J'arrête de vous envoyer des messages automatiques ici.",
+    "C'est noté : plus aucun message automatique ne sera envoyé à ce numéro.",
+    "D'accord ! J'arrête immédiatement les envois automatiques sur ce canal.",
+  ],
+  pediu_humano: [
+    "Bien sûr ! J'appelle quelqu'un de l'équipe pour vous répondre.",
+    "Pas de problème. Je viens de prévenir une personne de l'équipe pour prendre la suite.",
+    "Très bien. Je viens de transmettre votre conversation à une personne de l'équipe.",
+  ],
+  orcamento_de_ia: [
+    "Je vais transmettre votre conversation à une personne de l'équipe.",
+    "À partir de maintenant, c'est quelqu'un de l'équipe qui vous répond.",
+    "Je transfère cette conversation à une personne de l'équipe.",
+  ],
+  teto_do_visitante_anonimo: [
+    "Pour continuer, laissez ici votre téléphone ou votre e-mail, et une personne de l'équipe prendra la suite.",
+    "Pouvez-vous me laisser votre téléphone ou votre e-mail ? Quelqu'un de l'équipe pourra ainsi continuer avec vous.",
+    "L'équipe prend maintenant la suite. Laissez votre téléphone ou votre e-mail pour qu'elle puisse vous joindre.",
+  ],
+  outro: [
+    "Une personne de l'équipe pourra mieux vous aider. Je l'ai déjà prévenue.",
+    "J'ai confié votre demande à une personne de l'équipe, qui prend la suite.",
+    "Je vais demander à quelqu'un de l'équipe de s'en occuper avec vous.",
+  ],
+};
+
+const FECHOS_FR = {
+  sem_equipe: [
+    "Votre demande est enregistrée et l'équipe vous répondra dès que possible.",
+    "J'ai tout noté ; nous revenons vers vous dès que nous le pouvons.",
+    "C'est bien enregistré, et quelqu'un vous répondra à la première occasion.",
+  ],
+  fora_de_expediente: [
+    "Personne n'est disponible pour le moment, mais votre demande est enregistrée.",
+    "Personne n'est libre en ce moment ; j'ai noté votre demande pour l'équipe.",
+    "Aucune personne n'est disponible à cet instant ; votre conversation est dans la file d'attente.",
+  ],
+  com_equipe: [
+    "Patientez simplement un instant dans cette conversation.",
+    "Restez ici, on vous répond bientôt.",
+    "Merci de patienter un moment dans cette conversation.",
+  ],
+} as const;
+
 interface TextosDoAviso {
   aberturas: Record<MotivoDoAviso, readonly string[]>;
   fechos: { sem_equipe: readonly string[]; fora_de_expediente: readonly string[]; com_equipe: readonly string[] };
   fechoDoOptOut: string;
 }
 
-const TEXTOS: Record<"pt" | "es" | "tr", TextosDoAviso> = {
+const TEXTOS: Record<"pt" | "es" | "tr" | "fr", TextosDoAviso> = {
   pt: {
     aberturas: ABERTURAS,
     fechos: FECHOS,
@@ -343,6 +423,11 @@ const TEXTOS: Record<"pt" | "es" | "tr", TextosDoAviso> = {
     fechos: FECHOS_TR,
     fechoDoOptOut: "Talebinizi onaylaması için ekibimizden birine ilettim.",
   },
+  fr: {
+    aberturas: ABERTURAS_FR,
+    fechos: FECHOS_FR,
+    fechoDoOptOut: "J'ai transmis votre demande à une personne de l'équipe pour qu'elle la confirme.",
+  },
 };
 
 /**
@@ -353,6 +438,7 @@ function textosDoIdioma(idioma: string | null | undefined): TextosDoAviso {
   const codigo = (idioma ?? "").trim().toLowerCase();
   if (codigo.startsWith("es")) return TEXTOS.es;
   if (codigo.startsWith("tr")) return TEXTOS.tr;
+  if (codigo.startsWith("fr")) return TEXTOS.fr;
   return TEXTOS.pt;
 }
 

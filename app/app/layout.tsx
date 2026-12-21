@@ -12,6 +12,7 @@ import { DEFAULT_VISIBILITY_MODE, roleAtLeast, type VisibilityMode } from "@/lib
 import { clientePelaAgendaLigado, clientePelaVendaLigado } from "@/lib/schemas/settings";
 import { AuthProvider } from "@/hooks/auth/AuthProvider";
 import { ProvedorDeCoresDasEtiquetas } from "@/components/tags/CoresDasEtiquetas";
+import { AssistenteFlutuante } from "@/components/assistente-gerencial/AssistenteFlutuante";
 import { AppShell } from "./_components/AppShell";
 import { EstiloDaMarcaDaOrganizacao } from "./_components/EstiloDaMarcaDaOrganizacao";
 import { EstiloDoTemaDaExtensao } from "./_components/EstiloDoTemaDaExtensao";
@@ -33,16 +34,23 @@ import { capacidadesDoGmail } from "@/lib/integrations/gmail/config";
 import { capacidadesLigadas } from "@/lib/organizacao/capacidades";
 import { modulosNaTela } from "@/lib/extensions/modulos-na-tela";
 import { telefoniaEmUso } from "@/lib/telefonia/em-uso";
+import { redeSocialEmUso } from "@/lib/channels/social/em-uso";
 import { ehOperante } from "@/lib/organizacao/operante";
 import {
   ImpersonateBanner,
 } from "@/components/app/ImpersonateBanner";
 import { ConexaoCaidaBanner } from "@/components/app/ConexaoCaidaBanner";
+import { AtualizacaoAgendadaBanner } from "@/components/app/AtualizacaoAgendadaBanner";
+import { AtualizacaoAgendadaModal } from "@/components/app/AtualizacaoAgendadaModal";
 import { SaldoDaIaBanner } from "@/components/app/SaldoDaIaBanner";
+import { FaixaDeVersaoNova } from "@/components/app/FaixaDeVersaoNova";
 import { FaixaDaCobranca } from "@/components/cobranca/FaixaDaCobranca";
 import { FaixasDeCima } from "@/components/shell/FaixasDeCima";
 import { faixaDaCobranca, type FaixaDaCobranca as Faixa } from "@/lib/cobranca/faixa";
 import { logger } from "@/lib/logger";
+import type { AtalhoDoMenu } from "@/lib/branding/atalhos-do-menu";
+import { atalhosDoMenu } from "@/lib/branding/atalhos-do-menu-leitura";
+import { AtalhosDoMenuProvider } from "@/lib/branding/atalhos-contexto";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { listarConexoesCaidas, type ConexaoCaida } from "@/lib/channels/health";
 import { VoiceCallProvider } from "@/components/voice/VoiceCallContext";
@@ -93,6 +101,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   let orgFuso: string | null = null;
   let enrolled = false;
   let needsMfaGate = false;
+  // Os atalhos externos da INSTALAÇÃO (até 3, `/admin/marca`): lidos uma vez por
+  // render, no MESMO `Promise.all` de cada ramo abaixo — nunca em fila. A leitura
+  // é memoizada por 30 s e nunca rejeita (`lib/branding/atalhos-do-menu-leitura.ts`).
+  let atalhos: AtalhoDoMenu[] = [];
 
   if (activeOrg) {
     const admin = createAdminClient();
@@ -150,7 +162,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
      *    aplica. Vigiado por
      *    `tests/unit/faixa-respeita-os-canais-do-atendente.test.tsx`.
      */
-    const [orgRes, conexoes, isEnrolled, mfaRequired, modulos, telefonia, conectados] = await Promise.all([
+    const [orgRes, conexoes, isEnrolled, mfaRequired, modulos, telefonia, redeSocial, conectados, atalhosLidos] = await Promise.all([
       admin
         .from("organizations")
         .select("onboarded_at, status, settings, timezone")
@@ -171,13 +183,19 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       // leia — o que se mede é o tronco SIP que esta empresa salvou. Entra no
       // mesmo `Promise.all`, então custa a consulta mais lenta, não uma espera.
       telefoniaEmUso(admin, activeOrg.orgId),
+      // #4075: conta social conectada — decide se o gatilho do comentário no
+      // Instagram aparece no editor de regras. Pela SESSÃO: a leitura de canal
+      // respeita a policy de quem pergunta, como a faixa de conexão caída.
+      redeSocialEmUso(daSessao, activeOrg.orgId),
       // Módulos CONECTADOS desta organização (Spec 33, F4): alimenta o grupo "Módulos" do menu e
       // o ⌘K. Uma vez por requisição, no mesmo `Promise.all`. Lado seguro: erro vira lista vazia
       // e o CRM segue inteiro.
       modulosNaTela(activeOrg.orgId, user.idioma ? { locale: user.idioma } : {}).catch(
         (): Awaited<ReturnType<typeof modulosNaTela>> => [],
       ),
+      atalhosDoMenu(),
     ]);
+    atalhos = atalhosLidos;
 
     const orgRow = orgRes.data;
     // Erro de leitura LANÇA: `orgRow` nulo passava por "sem onboarding pendente
@@ -254,7 +272,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       modulos_ligados: modulos,
       // Mesma linha de `settings` já lida acima — nenhuma consulta a mais.
       capacidades_ligadas: [
-        ...capacidadesLigadas(orgRow?.settings, modulos, telefonia),
+        ...capacidadesLigadas(orgRow?.settings, modulos, telefonia, redeSocial),
         // Berseba: the avec salon's waitlist door, for organizations that use avec.
         ...capacidadesDoAvec(activeOrg.orgId),
         // Berseba: the partners' e-mail screen, for organizations in GMAIL_INTAKE_ORG_IDS.
@@ -342,10 +360,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       activeOrg = { ...activeOrg, marca: marcaDoTenant };
     }
   } else {
-    const [isEnrolled, mfaRequired] = await Promise.all([
+    const [isEnrolled, mfaRequired, atalhosLidos] = await Promise.all([
       isMfaEnrolled(),
       requiresMfa(undefined, user.is_platform_admin, user.id, undefined),
+      atalhosDoMenu(),
     ]);
+    atalhos = atalhosLidos;
     enrolled = isEnrolled;
     needsMfaGate = mfaRequired;
   }
@@ -371,6 +391,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // que ocupa e ninguém descontaria, que é exatamente o defeito da #1305.
   const shell = (
     <ProvedorDaOcupacaoDoRodape>
+      <AtalhosDoMenuProvider atalhos={atalhos}>
       <VoiceCallProvider>
         <AppShell
           sidebarCollapsed={collapsed}
@@ -378,7 +399,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         >
           {children}
         </AppShell>
+        {activeOrg?.capacidades_ligadas?.includes("assistente_do_crm") &&
+          user.support?.access_mode !== "support_readonly" &&
+          roleAtLeast(activeOrg.role, "manager") && (
+            <AssistenteFlutuante
+              key={`${activeOrg.orgId}:${user.id}`}
+              organizacao={activeOrg.orgId}
+              usuario={user.id}
+            />
+          )}
       </VoiceCallProvider>
+      </AtalhosDoMenuProvider>
     </ProvedorDaOcupacaoDoRodape>
   );
 
@@ -426,8 +457,19 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <ImpersonateBanner impersonating={impersonating} />
           <ConexaoCaidaBanner caidas={conexoesCaidas} />
           <SaldoDaIaBanner />
+          <AtualizacaoAgendadaBanner />
           {faixa !== null && <FaixaDaCobranca faixa={faixa} fuso={orgFuso} />}
+          {/* Sempre a ÚLTIMA: não disputa o topo com os avisos de cobrança e de conexão. */}
+          <FaixaDeVersaoNova versaoCarregada={process.env.APP_VERSION ?? ""} />
         </FaixasDeCima>
+        {/* Sempre montado: quem tem o cadastro obrigatório de MFA por fazer não
+            recebe o modal (a faixa já avisa), e o modal TRAVA essa decisão no
+            primeiro render — a revalidação da Server Action de cadastro vira
+            `enrolled` e abriria o modal por cima dos códigos de recuperação. */}
+        <AtualizacaoAgendadaModal
+          suporte={!!user.support}
+          mfaPendente={needsMfaGate && !enrolled}
+        />
         {needsMfaGate ? (
           // Gate always mounted for MFA-required roles; it latches the blocking
           // decision client-side so the enroll Server Action's revalidation

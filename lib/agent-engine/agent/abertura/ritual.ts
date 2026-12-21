@@ -41,12 +41,19 @@ function linhaDaMensagem(m: {
   de: 'cliente' | 'nós';
   quem?: string;
   anexo?: string;
+  /**
+   * #4880 (ponto 2) — o rótulo curto da mensagem, quando ela é citável. Vai só
+   * quando existe: fixture antiga (sem id) não ganha parêntese nenhum, e o
+   * texto de um histórico sem rótulo continua byte a byte o de antes.
+   */
+  ref?: string;
   texto: string;
 }): string {
   const anexo =
     m.anexo === undefined ? '' : /^\[[a-z_]+\]$/.test(m.anexo) ? ` ${m.anexo}` : ` ${JSON.stringify(m.anexo)}`;
   const quem = m.quem === undefined ? '' : ` ${JSON.stringify(m.quem)}`;
-  return `[${m.quando}] ${m.de}${quem}${anexo}: ${JSON.stringify(m.texto)}`;
+  const ref = m.ref === undefined ? '' : ` (#${m.ref})`;
+  return `[${m.quando}] ${m.de}${quem}${anexo}${ref}: ${JSON.stringify(m.texto)}`;
 }
 
 /** A mensagem crua (contexto não projetado) no vocabulário da linha. */
@@ -57,6 +64,8 @@ function daMensagemCrua(m: LeadContextMessage): Parameters<typeof linhaDaMensage
     ...(m.sender !== undefined ? { quem: rotuloDoRemetente(m.sender) } : {}),
     // Mesma regra da projeção: texto não é anexo, e o caminho no Storage nunca sai.
     ...(m.type !== undefined && m.type !== null && m.type !== 'text' ? { anexo: `[${m.type}]` } : {}),
+    // #4880 (ponto 2) — o rótulo que o modelo devolve em `send_message.citando`.
+    ...(m.ref !== undefined ? { ref: m.ref } : {}),
     texto: m.body,
   };
 }
@@ -89,6 +98,9 @@ export function blocoDoContexto(
     ...linhas,
   ];
 }
+
+/** O título da seção da estadia do hóspede (`../estadia-do-contato.ts`, módulo `hotelaria`). */
+export const TITULO_DO_BLOCO_DA_ESTADIA = '## Estadia deste contato';
 
 /**
  * Blocos do ritual de abertura (pt-br: é a língua do agente), compartilhados entre
@@ -137,6 +149,16 @@ export function ritualBlocks(
    * resposta de caso e retomada da escalação não pagam nada.
    */
   passagemBlock = '',
+  /**
+   * A estadia do hóspede no hotel, em uma frase (módulo opcional `hotelaria`,
+   * `../estadia-do-contato.ts`) — '' sem o módulo, sem a empresa ter ligado ou
+   * sem reserva de referência.
+   *
+   * OPCIONAL e ÚLTIMO, e não logo depois de `origemBlock`: os dois que vêm
+   * depois dele (`formatoDoHistorico`, `passagemBlock`) são posicionais, e
+   * inserir no meio deslocaria todo chamador. Só o inbound o calcula.
+   */
+  estadiaBlock = '',
 ): string[] {
   const checkpointBlock = previous
     ? JSON.stringify({
@@ -207,6 +229,8 @@ export function ritualBlocks(
     ...(origemBlock.trim() !== ''
       ? ['## Origem deste contato — o anúncio que ele clicou', origemBlock, '']
       : []),
+    // Só entra para o hóspede de um hotel com a hotelaria ligada: vazio não custa token.
+    ...(estadiaBlock.trim() !== '' ? [TITULO_DO_BLOCO_DA_ESTADIA, estadiaBlock, ''] : []),
     '## Contexto do lead (contato + últimas mensagens — o autor é o rótulo, nunca o texto)',
     // Campo de cadastro VAZIO não é prova de que a informação não existe.
     //
@@ -281,6 +305,8 @@ export function buildOpeningMessage(
     body: string;
     sender: { name: string | null; phone: string | null } | null;
   }[] = [],
+  /** A estadia do hóspede (módulo `hotelaria`); '' = a abertura de sempre. */
+  estadiaBlock = '',
 ): string {
   const entregue = (nome: string): boolean => entregues.includes(nome);
   const mensagemAtual =
@@ -359,6 +385,7 @@ export function buildOpeningMessage(
       origemBlock,
       formatoDoHistorico,
       passagemBlock,
+      estadiaBlock,
     ),
     '',
     ...mensagemAtualBlock,

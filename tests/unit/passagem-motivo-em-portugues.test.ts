@@ -7,6 +7,8 @@ import { DICIONARIO } from "@/lib/i18n/dicionario";
 import {
   FRASE_DO_MOTIVO,
   FRASE_DO_MOTIVO_DO_AVISO,
+  FRASE_DO_PORQUE_DO_AVISO,
+  linhaDoAvisoAoCliente,
   MOTIVOS_DA_PASSAGEM,
   MOTIVOS_DO_AVISO,
 } from "@/lib/escalacao/passagem";
@@ -85,6 +87,18 @@ const USO_COMO_CHAVE: Array<{ arquivo: string; codigo: string; razao: string }> 
     codigo: "pre_go_live",
     razao:
       "`channel_ai_access.mode` — comparação, não exibição: a tela mostra t(\"IA em modo de teste\")",
+  },
+  {
+    arquivo: "app/app/campaigns/[id]/_client.tsx",
+    codigo: "pre_go_live",
+    razao:
+      "`codigo_da_falha` do destinatário (#5386) — comparação, não exibição: a tela mostra t(\"O número {numero} desta campanha está em modo de teste: …\")",
+  },
+  {
+    arquivo: "hooks/campanhas/useCampanhas.ts",
+    codigo: "pre_go_live",
+    razao:
+      "comentário do tipo `Destinatario.codigo_da_falha` (#5386) que documenta o contrato do payload — nada é exibido",
   },
   // `orcamento_de_ia` é o caso OPOSTO ao de `pre_go_live` acima: lá o literal é
   // o MESMO conceito nas duas pontas; aqui é colisão de verdade. Na passagem ele
@@ -171,11 +185,27 @@ describe("o motivo da passagem tem frase em português", () => {
     const semEspanhol = [
       ...Object.values(FRASE_DO_MOTIVO),
       ...Object.values(FRASE_DO_MOTIVO_DO_AVISO),
+      ...Object.values(FRASE_DO_PORQUE_DO_AVISO),
     ].filter((frase) => DICIONARIO[frase]?.es === undefined);
     expect(
       semEspanhol,
       "estas frases da passagem não têm entrada `es` em lib/i18n/dicionario.ts",
     ).toEqual([]);
+  });
+
+  it("#6498 — a passagem calada pela opção de áudio diz o motivo na Central, não \"motivo desconhecido\"", () => {
+    // O agente configurado para parar sem responder em áudio declara
+    // `porque: 'opcao_audio_sem_aviso'`. Sem frase para o código, quem abre o
+    // aviso lê "motivo desconhecido" para uma escolha feita na tela do agente.
+    const igual = (texto: string): string => texto;
+    const linha = linhaDoAvisoAoCliente({ avisado: false }, igual, "opcao_audio_sem_aviso");
+    expect(linha).toContain("O cliente NÃO foi avisado");
+    expect(linha).toContain("O agente está configurado para não responder quando chega áudio");
+    expect(linha).not.toContain("motivo desconhecido");
+    // CONTROLE: código sem frase continua dizendo a verdade disponível.
+    expect(linhaDoAvisoAoCliente({ avisado: false }, igual, "codigo_que_ninguem_cadastrou")).toContain(
+      "motivo desconhecido",
+    );
   });
 
   it("CONTROLE DE PLATAFORMA: o par arquivo→código é o mesmo no Windows e no Linux", () => {
