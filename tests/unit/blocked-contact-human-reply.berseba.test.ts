@@ -98,16 +98,18 @@ describe("opted-out contact", () => {
 describe("the inbox does not lock the composer for an opted-out contact", () => {
   // Rendering InboxLayout needs the whole inbox; the wiring is a few lines, so
   // the source is checked, as the sibling inbox fences do.
+  // Since upstream v1.15x the composer locks live in `lib/inbox/travas-do-composer.ts`
+  // (shared by the inbox and the funnel floating chat); its unit test covers the rule.
   const source = readFileSync("components/inbox/InboxLayout.tsx", "utf8");
-  const lockExpr = /const blockedReason = ([\s\S]*?);\n/.exec(source)?.[1] ?? "";
+  const travas = readFileSync("lib/inbox/travas-do-composer.ts", "utf8");
 
   it("blockedReason (which locks the composer) no longer depends on is_blocked", () => {
-    expect(lockExpr, "blockedReason not found").toMatch(/is_anonymized/);
-    expect(lockExpr).not.toMatch(/is_blocked/);
+    expect(travas).toContain("motivoDoContato({ is_anonymized: conversa?.contacts?.is_anonymized }, ctx.t)");
+    expect(travas).not.toContain("motivoDoContato(conversa?.contacts, ctx.t)");
   });
 
   it("the opt-out notice is shown, but not in read-only support mode", () => {
-    expect(source).toMatch(/const optOutNotice =\s*selectedConversation\?\.contacts\?\.is_blocked && !blockedReason && !supportReadonly/);
+    expect(source).toMatch(/const optOutNotice =\s*selectedConversation\?\.contacts\?\.is_blocked && !travas\.blockedReason && !supportReadonly/);
     expect(source).toMatch(/\{optOutNotice && \(/);
   });
 });

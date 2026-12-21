@@ -112,6 +112,17 @@ export type Actor =
     };
 
 export interface HandlerCtx {
+  /**
+   * POR ONDE a identidade entrou (`resolveAuthDual`): sessão de navegador ou
+   * Bearer. Opcional porque o MCP e os chamadores internos não têm `resolveAuthDual`.
+   *
+   * Existe porque `actor.type` NÃO responde isso sozinho: quando a integração
+   * chama com um ator que o runtime resolve como pessoa, a única diferença que
+   * resta é a PORTA — e é dela que dependem as escolhas de segurança do handler
+   * (o embed de `crm_leads` que a service role transforma em vazamento, por
+   * exemplo). Sem o campo, o handler cai na heurística de sempre.
+   */
+  via?: "session" | "token";
   /** Módulo `amigo`: a escrita vem do turno do agente (contexto do servidor, nunca do corpo). */
   amigoAgentExecution?: boolean;
   amigoAgentToolIds?: readonly string[];
@@ -123,6 +134,15 @@ export interface HandlerCtx {
   approvedReply?: ApprovedReplyContext;
   meetingBooking?: MeetingBookingContext;
   internalMessageId?: string;
+  /**
+   * O envio é de UMA ocorrência de mensagem agendada e o id interno é a chave
+   * dela (#6450): no replay do 23505, a linha já existente é a resposta, seja
+   * qual for o status. Sem isto, uma linha ainda `queued` no provedor faz a
+   * rodada seguinte chamar o provedor de novo — o cliente recebe duas vezes.
+   * Só o cron de mensagens agendadas liga. O reenvio manual NÃO pode ligar:
+   * ele grava `queued` e depende de o replay mandar.
+   */
+  envioAgendadoIdempotente?: boolean;
   proactiveContext?: ProactiveContext;
   /** Trusted origin captured by the runtime, never request-body metadata. */
   serviceBoundary?: ServiceBoundary | null;

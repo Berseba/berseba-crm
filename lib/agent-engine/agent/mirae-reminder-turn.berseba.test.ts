@@ -334,8 +334,10 @@ describe("wiring (source contract)", () => {
     const fonte = ler("inbound-turn.ts");
     const i = fonte.indexOf("function turnoVaiFalarComOLead");
     expect(fonte.slice(i, i + 400)).toContain("return purpose === undefined || purpose === 'send_message';");
-    expect(fonte).toContain("if (!janelaDeEnvioAberta(agora, knobs, resposta)) {");
-    expect(fonte).toContain("await rescheduleJob(pool, liveJob().id, ctx.workerId, {");
+    // Upstream v1.15x moved the send-window gate into `portoes/entrada.ts` (#636 cut 5).
+    const portao = ler("portoes/entrada.ts");
+    expect(portao).toContain("if (!janelaDeEnvioAberta(agora, knobs, resposta)) {");
+    expect(portao).toContain("await rescheduleJob(pool, job.id, workerId, {");
   });
 
   it("the assisted branch and the draft preview carry the briefing", () => {

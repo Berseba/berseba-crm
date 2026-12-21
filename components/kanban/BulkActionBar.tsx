@@ -33,6 +33,7 @@ import { filtrarEtiquetas } from "@/lib/kanban/filtrar-etiquetas";
 import type { PipelineVocabulary, Stage } from "@/lib/kanban/types";
 import { LoseLeadDialog } from "./LoseLeadDialog";
 import { LevarLoteParaOutroFunilDialog } from "./LevarLoteParaOutroFunilDialog";
+import { InscreverEmFollowupEmLote } from "./InscreverEmFollowupEmLote";
 import { rotuloDoMembro } from "@/lib/users/rotulo-do-atendente";
 
 /**
@@ -334,6 +335,17 @@ export function BulkActionBar({
               </DropdownMenu>
             )}
 
+            {/* #5411: a rota do lote existia sem chamador. Fica sob o MESMO gate
+                do `requireRole("manager")` dela — `podeAtribuir` é ≥manager, e
+                mostrá-la a um `agent` prometeria um 403. */}
+            {podeAtribuir && (
+              <InscreverEmFollowupEmLote
+                selectedIds={selectedIds}
+                onConcluir={onClear}
+                tituloDe={tituloDe}
+              />
+            )}
+
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button size="sm" variant="outline" disabled={bulk.isPending}>
@@ -425,8 +437,8 @@ export function BulkActionBar({
           <DialogHeader>
             <DialogTitle>
               {selectedIds.length === 1
-                ? `${t("Excluir")} 1 ${noMeioDaFrase(t(vocab.deal), idioma)}?`
-                : `${t("Excluir")} ${selectedIds.length} ${t("selecionados")}?`}
+                ? t("Excluir 1 {item}?").replace("{item}", noMeioDaFrase(t(vocab.deal), idioma))
+                : t("Excluir {n} selecionados?").replace("{n}", String(selectedIds.length))}
             </DialogTitle>
             <DialogDescription>
               {t("Esta ação remove o que está selecionado. Não pode ser desfeita.")}
