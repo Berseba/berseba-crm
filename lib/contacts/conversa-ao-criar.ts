@@ -88,8 +88,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ensureConversation, sessaoProntaParaEnvio } from "@/lib/automation/start-conversation";
 import { mensagemDoErro } from "@/lib/atendimento/erro-de-canal";
-import { numeroTemWhatsappNaSessao, type VereditoDoNumero } from "@/lib/contacts/numero-tem-whatsapp";
+import {
+  numeroTemWhatsappNaSessao,
+  type VereditoDoNumero,
+} from "@/lib/contacts/numero-tem-whatsapp";
 import { logger } from "@/lib/logger";
+
+import { temMaisDeUmNumero } from "@/lib/channels/varios-numeros.berseba";
 
 /**
  * As portas que criam contato, e só elas.
@@ -142,7 +147,14 @@ export type DesfechoDaConversa =
   | { aberta: true; conversationId: string }
   | {
       aberta: false;
-      motivo: "porta_nao_abre" | "sem_telefone" | "sem_sessao" | "sem_whatsapp" | "falhou";
+      // Berseba: `varios_numeros` (see `lib/channels/varios-numeros.berseba.ts`).
+      motivo:
+        | "varios_numeros"
+        | "porta_nao_abre"
+        | "sem_telefone"
+        | "sem_sessao"
+        | "sem_whatsapp"
+        | "falhou";
     };
 
 /**
@@ -161,6 +173,10 @@ export async function abrirConversaDoContatoNovo(
   const telefone = contato.phoneNumber;
 
   try {
+    // Berseba: with two or more numbers the person picks one (`lib/channels/varios-numeros.berseba.ts`).
+    if (await temMaisDeUmNumero(supabase, contato.organizationId)) {
+      return { aberta: false, motivo: "varios_numeros" };
+    }
     // `preferirTelefone` porque o gatilho desta porta é o telefone: sem a
     // preferência, a sessão mais antiga da organização decide, e numa org que
     // pareou Instagram antes do WhatsApp a conversa nasceria no canal que não
