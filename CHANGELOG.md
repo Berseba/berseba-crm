@@ -8,6 +8,16 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [2.30.1] — 2026-12-22
+
+### Alterado
+
+- **Inbox mais rápida nas contagens e nas abas** As contagens da Inbox e o filtro por quem está atendendo (equipe, automático, aguardando) ficaram cerca de três vezes mais rápidos nas empresas com muitas conversas. A regra que decide quem atende cada conversa é a mesma; só a forma de o banco calculá-la mudou. Não há nada a fazer na atualização.
+
+### Corrigido
+
+- **Atendente do setor volta a encerrar e assumir as conversas do próprio setor** Nas empresas que usam a visibilidade "as próprias e as do setor", quem tem papel de atendente via as conversas do setor, mas não conseguia encerrá-las nem assumi-las: aparecia o aviso "O convite permite responder, sem mudar o responsável ou encerrar o atendimento" e a conversa voltava para o automático. Agora a atendente encerra e assume as conversas do próprio setor, inclusive as de um colega e as sem dono. As conversas de outros setores continuam fora do alcance dela. Não há nada a fazer na atualização.
+
 ## [2.30.0] — 2026-12-21
 
 ### ⚠️ Requer atenção
@@ -10033,7 +10043,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/berseba/berseba-crm/compare/v2.30.0...HEAD
+[Não lançado]: https://github.com/berseba/berseba-crm/compare/v2.30.1...HEAD
+[2.30.1]: https://github.com/berseba/berseba-crm/compare/v2.30.0...v2.30.1
 [2.30.0]: https://github.com/berseba/berseba-crm/compare/v2.29.3...v2.30.0
 [2.29.3]: https://github.com/berseba/berseba-crm/compare/v2.29.2...v2.29.3
 [2.29.2]: https://github.com/berseba/berseba-crm/compare/v2.29.1...v2.29.2
