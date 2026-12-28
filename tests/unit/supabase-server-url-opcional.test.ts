@@ -128,7 +128,7 @@ describe("urlDoSupabaseNoServidor — PRESENTE aponta o servidor para a URL nova
     const alvos: string[] = [];
     vi.stubGlobal("fetch", (entrada: string | URL | Request) => {
       alvos.push(String(entrada));
-      return Promise.resolve(new Response("{}", { status: 200 }));
+      return Promise.resolve(Response.json({ signedURL: "/object/sign/b/p.png?token=t" }));
     });
 
     const { createClient } = await import("@/lib/supabase/server");
@@ -149,7 +149,7 @@ describe("urlDoSupabaseNoServidor — PRESENTE aponta o servidor para a URL nova
     const alvos: string[] = [];
     vi.stubGlobal("fetch", (entrada: string | URL | Request) => {
       alvos.push(String(entrada));
-      return Promise.resolve(new Response("{}", { status: 200 }));
+      return Promise.resolve(Response.json({ signedURL: "/object/sign/b/p.png?token=t" }));
     });
 
     const { createAdminClient } = await import("@/lib/supabase/admin");
