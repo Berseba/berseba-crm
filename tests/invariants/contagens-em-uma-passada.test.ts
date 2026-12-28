@@ -157,7 +157,9 @@ function como(usuario: string | null, consulta: string): string {
   const papel = usuario
     ? `set role authenticated;\nselect set_config('request.jwt.claims', '{"sub":"${usuario}"}', false);`
     : "";
-  return lastLine(sql(`${papel}\n${consulta}`));
+  // Berseba: JIT off, as on Supabase. Once autovacuum analyzes the tables, PG17 compiles 1,826
+  // functions for the reference query (5 to 14 s for a 25 ms query) and the case hits the timeout.
+  return lastLine(sql(`set jit = off;\n${papel}\n${consulta}`));
 }
 
 interface Filtros {
