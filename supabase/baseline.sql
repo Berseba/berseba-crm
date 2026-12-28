@@ -5503,14 +5503,9 @@ grant execute on function public.fn_conversation_visibility_scope()
 -- at this point of an install. `fn_conversation_visibility_scope()` stays only
 -- so installs that applied 9001 and fresh ones keep the same functions.
 
-alter policy "messages_select" on public.messages
-  using (
-    (select public.fn_is_platform_admin())
-    or exists (
-      select 1 from public.conversations c
-      where c.id = messages.conversation_id
-    )
-  );
+-- Nor is `messages_select`: since upstream 9795 (synced in v1.177.0) it only asks
+-- the conversation, without the platform admin branch, so a conversation marked
+-- personal is read by its owner alone.
 
 create policy "messages_insert" on public.messages
   for insert with check (
