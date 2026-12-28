@@ -38,6 +38,8 @@ interface Props {
   onFalhaDaLeitura?: (err: unknown) => void;
   searchTerm?: string;
   provider?: string | null;
+  /** O instante da tela (#6512), do layout; ausente = relógio local. */
+  agora?: Date;
   /** Escolher uma mensagem para responder. Sobe até o composer. */
   onResponder?: (m: Message) => void;
   /** Escolher uma mensagem para encaminhar a outra conversa (#2835). */
@@ -123,6 +125,7 @@ export function ChatThread({
   contatoRecusaEnvio = false,
   searchTerm = "",
   soNaCaixa = false,
+  agora,
 }: Props) {
   const localeDaData = useLocaleDeData();
   const t = useT();
@@ -460,6 +463,7 @@ export function ChatThread({
                 <MessageBubble
                   key={`msg-${item.data.id}`}
                   message={item.data}
+                  agora={agora}
                   searchMatch={resultados.has(item.data.id)}
                   debugCitations={debugCitations}
                   destacada={citadaDestacada === item.data.id}

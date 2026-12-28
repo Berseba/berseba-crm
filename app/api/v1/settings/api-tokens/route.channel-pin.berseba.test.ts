@@ -26,7 +26,10 @@ const TELEGRAM = "dddddddd-0000-4000-8000-00000000000d";
 const ARCHIVED = "eeeeeeee-0000-4000-8000-00000000000e";
 const PHONE_PROVIDER = PROVIDERS_DE_TELEFONE[0];
 
-vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: deps.support }));
+vi.mock("@/lib/impersonate/support", () => ({
+  requireSupportWrite: deps.support,
+  permanentAccessError: () => null,
+}));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: deps.role }));
 vi.mock("@/lib/audit", () => ({ audit: deps.audit }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -60,6 +63,14 @@ vi.mock("@/lib/supabase/server", () => ({
           Promise.resolve({ data: rows, error: null }).then(onOk);
         return b;
       }
+      throw new Error(`unexpected session table: ${table}`);
+    },
+  }),
+}));
+// The token row is written by the server only (upstream migration 9794).
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: () => {
       return {
         insert: (row: Record<string, unknown>) => {
           deps.inserted.push(row);
