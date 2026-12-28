@@ -490,11 +490,14 @@ async function write(
   ctx: McpContext,
   run: () => Promise<AtosWriteResult>,
   done: string,
+  /** The class this write moved away from its time: Atos answers only the new one. */
+  movedBookingId?: string,
 ): Promise<Record<string, unknown>> {
   try {
     const result = await run();
     return {
       ok: true,
+      ...(movedBookingId ? { booking_id_anterior: movedBookingId } : {}),
       ...(result.booking ? { aula: bookingView(result.booking) } : {}),
       ...(result.bookings ? { aulas: result.bookings.map(bookingView) } : {}),
       ...(result.student_created === undefined ? {} : { cadastro_novo: result.student_created }),
@@ -605,6 +608,7 @@ export const atosRescheduleClass: McpToolDefinition<typeof rescheduleShape> = {
           idempotencyKey: key,
         }),
       "aula remarcada. Confirme à aluna o novo dia e horário.",
+      input.booking_id,
     );
   },
 };
