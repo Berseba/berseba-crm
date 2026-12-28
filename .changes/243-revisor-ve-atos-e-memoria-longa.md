@@ -10,4 +10,5 @@ barrada ao repetir uma condição que a própria empresa escreveu. O mesmo podia
 acontecer com aulas e vagas consultadas na agenda do Atos.
 
 Agora a conferência lê a memória inteira, até cerca de 16 mil caracteres, e o que
-o Atos respondeu na conversa. O que não está escrito nem consultado continua barrado.
+o Atos respondeu na consulta feita para aquela resposta. O que não está escrito nem
+consultado continua barrado.

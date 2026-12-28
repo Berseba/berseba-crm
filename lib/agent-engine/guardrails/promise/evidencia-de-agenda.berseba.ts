@@ -290,6 +290,15 @@ function evidenciaDaAulaDoAtos(
   };
 }
 
+/**
+ * A class cancelled and booked again at the same time answers as two rows with one id. The last
+ * one registered stands, so the active one goes last.
+ */
+function ativasPorUltimo(aulas: unknown[]): unknown[] {
+  const desmarcada = (a: unknown) => objeto(a)?.status === "cancelled";
+  return [...aulas.filter(desmarcada), ...aulas.filter((a) => !desmarcada(a))];
+}
+
 function evidenciasDoAtos(ferramenta: string, resultado: unknown): EvidenciaComercial[] {
   const r = objeto(resultado);
   if (!r || r.ok !== true) return [];
@@ -300,7 +309,7 @@ function evidenciasDoAtos(ferramenta: string, resultado: unknown): EvidenciaCome
       : null;
   return [
     aulaTrocadaNoAtos(ferramenta, r),
-    ...aulas.map((a) => evidenciaDaAulaDoAtos(ferramenta, a, direitoAReposicao)),
+    ...ativasPorUltimo(aulas).map((a) => evidenciaDaAulaDoAtos(ferramenta, a, direitoAReposicao)),
   ].filter((e): e is EvidenciaComercial => e !== null);
 }
 

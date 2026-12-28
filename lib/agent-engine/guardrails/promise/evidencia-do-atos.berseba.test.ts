@@ -114,6 +114,15 @@ describe("Atos results as evidence", () => {
     expect(situacao("18/11")).toEqual(["scheduled"]);
   });
 
+  it("a class cancelled and booked again at the same time: the active one stands, in any order", () => {
+    const desmarcada = { ...AULA, status: "cancelled" };
+    for (const aulas of [[AULA, desmarcada], [desmarcada, AULA]]) {
+      const store = criarEvidenciasComerciaisDoTurno([]);
+      store.registrarAgendamento("atos_my_classes", { ok: true, aulas, total: 2 });
+      expect(store.ler().map((e) => JSON.parse(e.conteudo).situacao)).toEqual(["scheduled"]);
+    }
+  });
+
   it("the make-up right is absent when Atos did not answer it, and false when it said no", () => {
     const [semResposta] = evidenciasDaAgenda("atos_cancel_class", { ok: true, aula: DESMARCADA.aula });
     expect(semResposta!.conteudo).not.toContain("direito_a_reposicao");
