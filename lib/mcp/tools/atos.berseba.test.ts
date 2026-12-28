@@ -621,6 +621,16 @@ describe("writes", () => {
     });
   }
 
+  it("only a reschedule names the class it moved, and only when Atos accepted it", async () => {
+    const args = { booking_id: "2026-11-13-0700", slot_id: "2026-11-14-1800" };
+    done();
+    expect(await run(tool("atosRescheduleClass"), args)).toMatchObject({ booking_id_anterior: "2026-11-13-0700" });
+    done();
+    expect(await run(tool("atosCancelClass"), { booking_id: args.booking_id })).not.toHaveProperty("booking_id_anterior");
+    problem(409, "slot_unavailable");
+    expect(await run(tool("atosRescheduleClass"), args)).not.toHaveProperty("booking_id_anterior");
+  });
+
   it("the key is stable for the same write and changes with the args or the job", () => {
     const k = (job: string, args: Args, name = "atos_book_class") =>
       tools.atosIdempotencyKey({ sourceJobId: job } as never, name, args);

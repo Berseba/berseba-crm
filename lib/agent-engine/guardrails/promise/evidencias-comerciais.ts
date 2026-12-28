@@ -85,15 +85,9 @@ export async function carregarFontesQueProvamOferta(
 const MAX_EVIDENCIAS = 20;
 const MAX_CARACTERES = 16_000;
 const MAX_POR_EVIDENCIA = 4_000;
-// Berseba: the memory document has a limit and a budget of its own. It is one text a person wrote
-// as a whole, and a caveat may sit far from its rule, so it goes in entire or not at all; counted
-// in the shared package, it would push out the agenda, catalog and knowledge the message needs.
-const REFERENCIA_DO_DOCUMENTO_DA_MEMORIA = "memoria:documento";
-const MAX_DOCUMENTO_DA_MEMORIA = 16_000;
-const temOrcamentoProprio = (e: EvidenciaComercial): boolean =>
-  e.referencia === REFERENCIA_DO_DOCUMENTO_DA_MEMORIA &&
-  e.origem === "memoria" &&
-  JSON.stringify(e).length > MAX_POR_EVIDENCIA;
+// Berseba: a memory document above that limit travels apart from the package, whole. It is one text
+// a person wrote, and a caveat may sit far from its rule, so it is never cut or split.
+const MAX_DOCUMENTO_LONGO = 16_000;
 // O orçamento enviado ao revisor é menor que o acervo do turno. Um catálogo
 // amplo não deve eliminar a política antes de sabermos o que será afirmado.
 const MAX_ACERVO_POR_ORIGEM = 100;
@@ -165,14 +159,17 @@ function rotuloDeDuracao(minutos: number): string {
 export function criarEvidenciasComerciaisDoTurno(fontesHabilitadas: readonly string[]) {
   const fontes = new Set(fontesHabilitadas);
   const evidencias = new Map<string, EvidenciaComercial>();
+  // Berseba: outside the map on purpose. There, other items could evict it, it would take a place
+  // in the package, and `materialDaOrganizacao` would repeat as JSON a text the concession
+  // backing already reads from the memory itself (with its line breaks, which its rules need).
+  let documentoLongo: EvidenciaComercial | null = null;
 
   /** `false` quando a evidência passa do teto e fica de fora. */
   function guardar(evidencia: EvidenciaComercial): boolean {
     const chave = `${evidencia.origem}:${evidencia.referencia}`;
     evidencias.delete(chave);
     // Nunca cortar uma frase: a ressalva no fim pode mudar toda a autorização.
-    const teto = temOrcamentoProprio(evidencia) ? MAX_DOCUMENTO_DA_MEMORIA : MAX_POR_EVIDENCIA;
-    if (JSON.stringify(evidencia).length > teto) return false;
+    if (JSON.stringify(evidencia).length > MAX_POR_EVIDENCIA) return false;
     evidencias.set(chave, evidencia);
     const daOrigem = () =>
       [...evidencias.entries()].filter(([, e]) => e.origem === evidencia.origem);
@@ -266,13 +263,17 @@ export function criarEvidenciasComerciaisDoTurno(fontesHabilitadas: readonly str
     };
     const escrita = memoriaEscritaPorPessoas(mem);
     const conteudoDoDocumento = texto(escrita.content);
+    documentoLongo = null;
     if (conteudoDoDocumento !== null) {
-      guardarOuDescartar({
+      const documento: EvidenciaComercial = {
         origem: "memoria",
-        referencia: REFERENCIA_DO_DOCUMENTO_DA_MEMORIA,
+        referencia: "memoria:documento",
         titulo: "Memória da organização (documento publicado)",
         conteudo: conteudoDoDocumento,
-      });
+      };
+      const tamanho = JSON.stringify(documento).length;
+      if (tamanho > MAX_POR_EVIDENCIA && tamanho <= MAX_DOCUMENTO_LONGO) documentoLongo = documento;
+      else guardarOuDescartar(documento);
     }
     for (const entrada of escrita.entries) {
       const corpo = texto(entrada.body);
@@ -496,8 +497,7 @@ export function criarEvidenciasComerciaisDoTurno(fontesHabilitadas: readonly str
       const usadas = new Set<EvidenciaComercial>();
       function adicionar(e: EvidenciaComercial) {
         if (usadas.has(e) || escolhidas.length >= MAX_EVIDENCIAS) return;
-        const noPacote = [...escolhidas, e].filter((x) => !temOrcamentoProprio(x));
-        if (JSON.stringify(noPacote).length > MAX_CARACTERES) return;
+        if (JSON.stringify([...escolhidas, e]).length > MAX_CARACTERES) return;
         escolhidas.push(e);
         usadas.add(e);
       }
@@ -509,11 +509,13 @@ export function criarEvidenciasComerciaisDoTurno(fontesHabilitadas: readonly str
           if (item) adicionar(item.e);
         }
       for (const { e } of ordenadas) adicionar(e);
+      if (documentoLongo) escolhidas.push(documentoLongo);
       return escolhidas.map((e) => ({ ...e }));
     },
     // Inclui também itens fora do pacote selecionado: uma consulta pode mudar
     // qual item é pertinente à mesma candidata. Usado só no memo do turno.
-    contexto: (): string => JSON.stringify([...evidencias.values()]),
+    contexto: (): string =>
+      JSON.stringify([...evidencias.values(), ...(documentoLongo ? [documentoLongo] : [])]),
     // O que a ORGANIZAÇÃO escreveu ou cadastrou, para o lastro de concessão. O
     // registro do servidor externo fica fora: ele relata, não autoriza.
     // Berseba: the avec/Mirae/Atos agenda result reports too, so it stays out as well.

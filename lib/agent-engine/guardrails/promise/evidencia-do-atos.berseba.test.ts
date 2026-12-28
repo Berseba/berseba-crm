@@ -99,6 +99,21 @@ describe("Atos results as evidence", () => {
     expect(store.ler().some((e) => e.conteudo.includes("18/11"))).toBe(true);
   });
 
+  it("atos_reschedule_class: the old time is no longer proven as scheduled", () => {
+    const store = criarEvidenciasComerciaisDoTurno([]);
+    store.registrarAgendamento("atos_my_classes", MINHAS);
+    store.registrarAgendamento("atos_reschedule_class", {
+      ok: true,
+      booking_id_anterior: "2026-11-16-1800",
+      aula: { ...AULA, booking_id: "2026-11-17-0700", dia_semana: "terça-feira", data: "17/11", inicio: "07:00" },
+    });
+    const situacao = (data: string) =>
+      store.ler().filter((e) => e.conteudo.includes(data)).map((e) => JSON.parse(e.conteudo).situacao);
+    expect(situacao("16/11")).toEqual(["remarcada para outro horário, não vale mais"]);
+    expect(situacao("17/11")).toEqual(["scheduled"]);
+    expect(situacao("18/11")).toEqual(["scheduled"]);
+  });
+
   it("the make-up right is absent when Atos did not answer it, and false when it said no", () => {
     const [semResposta] = evidenciasDaAgenda("atos_cancel_class", { ok: true, aula: DESMARCADA.aula });
     expect(semResposta!.conteudo).not.toContain("direito_a_reposicao");

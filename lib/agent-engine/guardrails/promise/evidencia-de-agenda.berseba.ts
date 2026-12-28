@@ -270,7 +270,8 @@ function evidenciaDaAulaDoAtos(
   return {
     origem: "agenda",
     // By class, not by tool: the last answer about a class replaces the earlier one, so a
-    // cancelled class does not stay on record as scheduled. A free place is another thing.
+    // cancelled or rescheduled class does not stay on record as scheduled. A free place is
+    // another thing.
     referencia: [
       livre ? "atos:vaga" : "atos:aula",
       texto(livre ? a.slot_id : a.booking_id) ?? `${data} ${inicio}`,
@@ -297,7 +298,30 @@ function evidenciasDoAtos(ferramenta: string, resultado: unknown): EvidenciaCome
     ferramenta === "atos_cancel_class" && typeof r.tem_reposicao === "boolean"
       ? r.tem_reposicao
       : null;
-  return aulas
-    .map((a) => evidenciaDaAulaDoAtos(ferramenta, a, direitoAReposicao))
-    .filter((e): e is EvidenciaComercial => e !== null);
+  return [
+    aulaTrocadaNoAtos(ferramenta, r),
+    ...aulas.map((a) => evidenciaDaAulaDoAtos(ferramenta, a, direitoAReposicao)),
+  ].filter((e): e is EvidenciaComercial => e !== null);
+}
+
+/**
+ * The time a class left when it was rescheduled, over the item `atos_my_classes` had recorded for
+ * it: otherwise the old time would stay proven as scheduled. The id is the class's date and time.
+ */
+function aulaTrocadaNoAtos(ferramenta: string, r: Record<string, unknown>): EvidenciaComercial | null {
+  if (ferramenta !== "atos_reschedule_class") return null;
+  const id = texto(r.booking_id_anterior);
+  const partes = id && /^\d{4}-(\d{2})-(\d{2})-(\d{2})(\d{2})$/.exec(id);
+  if (!partes) return null;
+  return {
+    origem: "agenda",
+    referencia: `atos:aula:${id}`,
+    titulo: "Horário antigo de uma aula remarcada neste atendimento (a aula não é mais nele)",
+    conteudo: JSON.stringify({
+      fonte: "agenda do estúdio (Atos)",
+      situacao: "remarcada para outro horário, não vale mais",
+      data: `${partes[2]}/${partes[1]}`,
+      inicio: `${partes[3]}:${partes[4]}`,
+    }),
+  };
 }
