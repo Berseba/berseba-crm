@@ -4826,7 +4826,14 @@ async function executarTurnoDoAgente(
   // caso de quem só tem a chave da Anthropic, sem embedding) tinha "gratuito",
   // "incluso" e "garantia" vetados mesmo com a política escrita na memória.
   // O filtro de autoria mora no registrador: anotação do próprio agente não prova.
-  evidenciasComerciais.registrarMemoriaDaOrganizacao(orgMemory);
+  const memoriaForaDaConferencia = evidenciasComerciais.registrarMemoriaDaOrganizacao(orgMemory);
+  if (memoriaForaDaConferencia.length > 0) {
+    // Berseba: only sizes, never the text.
+    runLog.warn('memória da organização acima do teto da evidência — fora da conferência de promessa', {
+      descartadas: memoriaForaDaConferencia.length,
+      tamanhos: memoriaForaDaConferencia,
+    });
+  }
   // `imagem_url` só vale para endereço que uma ferramenta de dados devolveu neste turno.
   const procedenciaDeImagens = criarProcedenciaDeImagens();
   const efeitosDoTurno = criarEfeitoDasEscrituras();
@@ -7400,7 +7407,7 @@ async function executarTurnoDoAgente(
               };
               continue;
             }
-            // Berseba: what avec and Mirae answered is proof for the promise reviewer
+            // Berseba: what avec, Mirae and Atos answered is proof for the promise reviewer
             // (evidencia-de-agenda.berseba.ts). The result comes from the server.
             if (FERRAMENTAS_QUE_VIRAM_EVIDENCIA.has(name) && typeof mcpTool.execute === 'function') {
               const executeOriginal = mcpTool.execute.bind(mcpTool);

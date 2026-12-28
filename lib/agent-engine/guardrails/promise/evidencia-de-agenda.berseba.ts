@@ -12,7 +12,8 @@
  *
  * Only a successful result of an avec tool, as returned by its handler on the
  * server, becomes evidence. The model's arguments never do. The Mirae agenda
- * tools of Fiore Pilates follow the same rule (bottom of this file).
+ * tools of Fiore Pilates and the Atos ones of RBCOR follow the same rule (bottom
+ * of this file).
  */
 import type { EvidenciaComercial } from "./evidencias-comerciais";
 
@@ -76,6 +77,7 @@ function evidenciaDaVisita(ferramenta: string, visita: unknown): EvidenciaComerc
 
 export function evidenciasDaAgenda(ferramenta: string, resultado: unknown): EvidenciaComercial[] {
   if (FERRAMENTAS_DE_AGENDA_DO_MIRAE.has(ferramenta)) return evidenciasDoMirae(ferramenta, resultado);
+  if (FERRAMENTAS_DE_AGENDA_DO_ATOS.has(ferramenta)) return evidenciasDoAtos(ferramenta, resultado);
   if (!FERRAMENTAS_DE_AGENDA_DO_AVEC.has(ferramenta)) return [];
   const r = objeto(resultado);
   if (!r || r.ok !== true) return [];
@@ -110,10 +112,27 @@ export const FERRAMENTAS_DE_AGENDA_DO_MIRAE: ReadonlySet<string> = new Set([
   "mirae_services",
 ]);
 
+/**
+ * Atos tools (RBCOR) whose success the reviewer may read. `atos_cancel_class` is here, unlike
+ * avec's and Mirae's cancel: its answer replaces the class `atos_my_classes` had listed as
+ * scheduled in the same turn, and says whether the absence earns a make-up class.
+ */
+export const FERRAMENTAS_DE_AGENDA_DO_ATOS: ReadonlySet<string> = new Set([
+  "atos_free_slots",
+  "atos_my_classes",
+  "atos_book_class",
+  "atos_book_trial",
+  "atos_book_makeup",
+  "atos_reschedule_class",
+  "atos_cancel_class",
+  "atos_create_recurring_plan",
+]);
+
 /** Every tool whose server answer becomes evidence (the wrap in `inbound-turn.ts` reads this). */
 export const FERRAMENTAS_QUE_VIRAM_EVIDENCIA: ReadonlySet<string> = new Set([
   ...FERRAMENTAS_DE_AGENDA_DO_AVEC,
   ...FERRAMENTAS_DE_AGENDA_DO_MIRAE,
+  ...FERRAMENTAS_DE_AGENDA_DO_ATOS,
 ]);
 
 const FONTE_DO_ESTUDIO = "agenda do estúdio (Mirae)";
@@ -212,5 +231,73 @@ function evidenciasDoMirae(ferramenta: string, resultado: unknown): EvidenciaCom
   if (!Array.isArray(itens)) return [];
   return itens
     .map((i) => evidenciaDoHorarioDoMirae(ferramenta, i))
+    .filter((e): e is EvidenciaComercial => e !== null);
+}
+
+// ---------------------------------------------------------------------------
+// Atos (RBCOR): the same rule over `lib/mcp/tools/atos.ts`
+// ---------------------------------------------------------------------------
+
+const TITULOS_DO_ATOS: Record<string, string> = {
+  atos_free_slots:
+    "Horário livre consultado na agenda do estúdio neste atendimento (disponibilidade, ainda não reservado)",
+  atos_my_classes:
+    "Aula da pessoa consultada na agenda do estúdio neste atendimento (a situação diz se está marcada, feita ou desmarcada)",
+  atos_book_class: "Aula gravada na agenda do estúdio neste atendimento",
+  atos_book_trial: "Primeira vivência gravada na agenda do estúdio neste atendimento",
+  atos_book_makeup: "Reposição gravada na agenda do estúdio neste atendimento",
+  atos_reschedule_class: "Aula remarcada e gravada na agenda do estúdio neste atendimento",
+  atos_cancel_class: "Aula desmarcada na agenda do estúdio neste atendimento",
+  atos_create_recurring_plan:
+    "Aula de horário fixo semanal gravada na agenda do estúdio neste atendimento",
+};
+
+/** One class or one free place, as `bookingView` and `slotView` of `atos.ts` return them. */
+function evidenciaDaAulaDoAtos(
+  ferramenta: string,
+  item: unknown,
+  direitoAReposicao: boolean | null,
+): EvidenciaComercial | null {
+  const a = objeto(item);
+  if (!a) return null;
+  const data = texto(a.data);
+  const inicio = texto(a.inicio);
+  if (!data || !inicio) return null;
+  const livre = ferramenta === "atos_free_slots";
+  const situacao = livre ? "livre, ainda não reservado" : texto(a.status);
+  const diaSemana = texto(a.dia_semana);
+  const termina = texto(a.fim);
+  return {
+    origem: "agenda",
+    // By class, not by tool: the last answer about a class replaces the earlier one, so a
+    // cancelled class does not stay on record as scheduled. A free place is another thing.
+    referencia: [
+      livre ? "atos:vaga" : "atos:aula",
+      texto(livre ? a.slot_id : a.booking_id) ?? `${data} ${inicio}`,
+    ].join(":"),
+    titulo: TITULOS_DO_ATOS[ferramenta]!,
+    conteudo: JSON.stringify({
+      fonte: "agenda do estúdio (Atos)",
+      ...(situacao ? { situacao } : {}),
+      ...(diaSemana ? { dia_semana: diaSemana } : {}),
+      data,
+      inicio,
+      ...(termina ? { termina } : {}),
+      ...(livre && typeof a.vagas === "number" ? { vagas: a.vagas } : {}),
+      ...(direitoAReposicao !== null ? { direito_a_reposicao: direitoAReposicao } : {}),
+    }),
+  };
+}
+
+function evidenciasDoAtos(ferramenta: string, resultado: unknown): EvidenciaComercial[] {
+  const r = objeto(resultado);
+  if (!r || r.ok !== true) return [];
+  const aulas = Array.isArray(r.aulas) ? r.aulas : [r.aula];
+  const direitoAReposicao =
+    ferramenta === "atos_cancel_class" && typeof r.tem_reposicao === "boolean"
+      ? r.tem_reposicao
+      : null;
+  return aulas
+    .map((a) => evidenciaDaAulaDoAtos(ferramenta, a, direitoAReposicao))
     .filter((e): e is EvidenciaComercial => e !== null);
 }

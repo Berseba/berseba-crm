@@ -28,7 +28,7 @@ export interface EvidenciaComercial {
  * e sem consulta do modelo. Por isso prova oferta igual ao conhecimento: quem
  * escreveu a política foi a empresa, e o agente só a repete.
  */
-// Berseba: "agenda" = what avec or Mirae told the server this turn (evidencia-de-agenda.berseba.ts).
+// Berseba: "agenda" = what avec, Mirae or Atos told the server this turn (evidencia-de-agenda.berseba.ts).
 export type OrigemDaEvidencia = "catalogo" | "conhecimento" | "memoria" | "servidor_externo" | "agenda";
 
 // Berseba: "agenda" first, as before the merge — the booking the server just wrote is always reserved.
@@ -85,6 +85,15 @@ export async function carregarFontesQueProvamOferta(
 const MAX_EVIDENCIAS = 20;
 const MAX_CARACTERES = 16_000;
 const MAX_POR_EVIDENCIA = 4_000;
+// Berseba: the memory document has a limit and a budget of its own. It is one text a person wrote
+// as a whole, and a caveat may sit far from its rule, so it goes in entire or not at all; counted
+// in the shared package, it would push out the agenda, catalog and knowledge the message needs.
+const REFERENCIA_DO_DOCUMENTO_DA_MEMORIA = "memoria:documento";
+const MAX_DOCUMENTO_DA_MEMORIA = 16_000;
+const temOrcamentoProprio = (e: EvidenciaComercial): boolean =>
+  e.referencia === REFERENCIA_DO_DOCUMENTO_DA_MEMORIA &&
+  e.origem === "memoria" &&
+  JSON.stringify(e).length > MAX_POR_EVIDENCIA;
 // O orçamento enviado ao revisor é menor que o acervo do turno. Um catálogo
 // amplo não deve eliminar a política antes de sabermos o que será afirmado.
 const MAX_ACERVO_POR_ORIGEM = 100;
@@ -162,7 +171,8 @@ export function criarEvidenciasComerciaisDoTurno(fontesHabilitadas: readonly str
     const chave = `${evidencia.origem}:${evidencia.referencia}`;
     evidencias.delete(chave);
     // Nunca cortar uma frase: a ressalva no fim pode mudar toda a autorização.
-    if (JSON.stringify(evidencia).length > MAX_POR_EVIDENCIA) return false;
+    const teto = temOrcamentoProprio(evidencia) ? MAX_DOCUMENTO_DA_MEMORIA : MAX_POR_EVIDENCIA;
+    if (JSON.stringify(evidencia).length > teto) return false;
     evidencias.set(chave, evidencia);
     const daOrigem = () =>
       [...evidencias.entries()].filter(([, e]) => e.origem === evidencia.origem);
@@ -246,14 +256,20 @@ export function criarEvidenciasComerciaisDoTurno(fontesHabilitadas: readonly str
    * Um item por seção, com referência própria, porque o teto de item é aplicado
    * por evidência: um documento grande demais fica de fora INTEIRO, como nas
    * outras origens, e não cala as entradas que caberiam.
+   *
+   * Berseba: returns the size of each item left out, for the turn's log.
    */
-  function registrarMemoriaDaOrganizacao(mem: LoadedOrgMemory) {
+  function registrarMemoriaDaOrganizacao(mem: LoadedOrgMemory): number[] {
+    const descartadas: number[] = [];
+    const guardarOuDescartar = (evidencia: EvidenciaComercial) => {
+      if (!guardar(evidencia)) descartadas.push(JSON.stringify(evidencia).length);
+    };
     const escrita = memoriaEscritaPorPessoas(mem);
     const conteudoDoDocumento = texto(escrita.content);
     if (conteudoDoDocumento !== null) {
-      guardar({
+      guardarOuDescartar({
         origem: "memoria",
-        referencia: "memoria:documento",
+        referencia: REFERENCIA_DO_DOCUMENTO_DA_MEMORIA,
         titulo: "Memória da organização (documento publicado)",
         conteudo: conteudoDoDocumento,
       });
@@ -262,7 +278,7 @@ export function criarEvidenciasComerciaisDoTurno(fontesHabilitadas: readonly str
       const corpo = texto(entrada.body);
       if (corpo === null) continue;
       const titulo = texto(entrada.title);
-      guardar({
+      guardarOuDescartar({
         origem: "memoria",
         referencia: `memoria:aprendizado:${entrada.id}`,
         titulo: `Memória da organização: ${titulo ?? "aprendizado"}`,
@@ -271,6 +287,7 @@ export function criarEvidenciasComerciaisDoTurno(fontesHabilitadas: readonly str
         conteudo: titulo !== null ? `${titulo}: ${corpo}` : corpo,
       });
     }
+    return descartadas;
   }
 
   /** Apenas retornos bem-sucedidos da busca de produtos ativos da organização. */
@@ -310,7 +327,7 @@ export function criarEvidenciasComerciaisDoTurno(fontesHabilitadas: readonly str
     }
   }
 
-  /** Berseba: only a successful avec or Mirae agenda result, as the server returned it. */
+  /** Berseba: only a successful avec, Mirae or Atos agenda result, as the server returned it. */
   function registrarAgendamento(ferramenta: string, resultado: unknown) {
     for (const evidencia of evidenciasDaAgenda(ferramenta, resultado)) guardar(evidencia);
   }
@@ -479,7 +496,8 @@ export function criarEvidenciasComerciaisDoTurno(fontesHabilitadas: readonly str
       const usadas = new Set<EvidenciaComercial>();
       function adicionar(e: EvidenciaComercial) {
         if (usadas.has(e) || escolhidas.length >= MAX_EVIDENCIAS) return;
-        if (JSON.stringify([...escolhidas, e]).length > MAX_CARACTERES) return;
+        const noPacote = [...escolhidas, e].filter((x) => !temOrcamentoProprio(x));
+        if (JSON.stringify(noPacote).length > MAX_CARACTERES) return;
         escolhidas.push(e);
         usadas.add(e);
       }
@@ -498,7 +516,7 @@ export function criarEvidenciasComerciaisDoTurno(fontesHabilitadas: readonly str
     contexto: (): string => JSON.stringify([...evidencias.values()]),
     // O que a ORGANIZAÇÃO escreveu ou cadastrou, para o lastro de concessão. O
     // registro do servidor externo fica fora: ele relata, não autoriza.
-    // Berseba: the avec/Mirae agenda result reports too, so it stays out as well.
+    // Berseba: the avec/Mirae/Atos agenda result reports too, so it stays out as well.
     materialDaOrganizacao: (): string =>
       JSON.stringify([...evidencias.values()].filter((e) => e.origem !== "servidor_externo" && e.origem !== "agenda")),
   };
