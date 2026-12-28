@@ -77,6 +77,7 @@ import {
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 
+import { falhaInterna } from "../falha-interna";
 import type { McpContext, McpToolDefinition } from "../types";
 
 const SLOT_TAKEN_TTL_MS = 30 * 60_000;
@@ -138,7 +139,7 @@ async function turnContact(
     .eq("organization_id", ctx.organizationId)
     .eq("id", ctx.contatoDoTurno)
     .maybeSingle<{ phone_number: string | null; name: string | null }>();
-  if (error) throw new Error(`avec: contact lookup failed: ${error.message}`);
+  if (error) throw new Error(falhaInterna(ctx, "avec: contact lookup", error));
   const digits = data?.phone_number?.replace(/\D/g, "") ?? "";
   return {
     phone: digits.length >= 10 ? `+${digits}` : null,
@@ -1534,7 +1535,7 @@ export const avecWaitlist: McpToolDefinition<typeof waitlistShape> = {
       if (input.acao === "entrar") return await entrarNaLista(ctx, ready, salao, admin, config, input, agora);
       if (input.acao === "aceitar") return await aceitarVaga(ctx, ready, salao, admin, agora, input.nome_completo);
       if (input.acao === "recusar") {
-        const oferta = await ofertaAbertaDe(admin, org, contato);
+        const oferta = await ofertaAbertaDe(ctx, admin, contato);
         if (!oferta) return SEM_OFERTA_ABERTA;
         await repoSupabase(admin).voltarParaFila(org, oferta.id, oferta.chave, agora);
         dispararBuscaDaEspera(org);
@@ -1552,7 +1553,7 @@ export const avecWaitlist: McpToolDefinition<typeof waitlistShape> = {
         .in("status", ["waiting", "offered"]);
       if (input.servico) saida = saida.eq("pedido->>servico", input.servico);
       const { data, error } = await saida.select("id, status");
-      if (error) throw new Error(error.message);
+      if (error) throw new Error(falhaInterna(ctx, "avec_waitlist: leave", error));
       dispararBuscaDaEspera(org);
       return { ok: true, removidas: (data ?? []).length };
     } catch (err) {
@@ -1570,19 +1571,19 @@ const SEM_OFERTA_ABERTA = {
 };
 
 async function ofertaAbertaDe(
+  ctx: McpContext,
   admin: ReturnType<typeof createAdminClient>,
-  org: string,
   contato: string,
 ): Promise<{ id: string; chave: string | null; expira: Date; oferta: OfertaGuardada; substituiData: string | null } | null> {
   const { data, error } = await admin
     .from("avec_waitlist")
     .select("id, oferta, oferta_chave, oferta_expira_em, substitui_data")
-    .eq("organization_id", org)
+    .eq("organization_id", ctx.organizationId)
     .eq("contact_id", contato)
     .eq("status", "offered")
     .order("ofertada_em", { ascending: false })
     .limit(1);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(falhaInterna(ctx, "avec_waitlist: open offer", error));
   const linha = (data ?? [])[0] as Record<string, unknown> | undefined;
   const oferta = lerOferta(linha?.oferta);
   if (!linha || !oferta || typeof linha.oferta_expira_em !== "string") return null;
@@ -1713,7 +1714,7 @@ async function entrarNaLista(
     .eq("pedido->>servico", pedido.servico)
     .in("status", ["waiting", "offered"])
     .limit(1);
-  if (erroLeitura) throw new Error(erroLeitura.message);
+  if (erroLeitura) throw new Error(falhaInterna(ctx, "avec_waitlist: read entry", erroLeitura));
   const jaEstava = (existente ?? [])[0] as { id: string; recusadas: string[] | null } | undefined;
   // The slots she turned down now join the ones she refused before.
   const recusadas = [...new Set([...(jaEstava?.recusadas ?? []), ...recusadasAoEntrar])].slice(-50);
@@ -1730,7 +1731,7 @@ async function entrarNaLista(
         contact_id: ctx.contatoDoTurno!,
         created_by_kind: "ai",
       });
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(falhaInterna(ctx, "avec_waitlist: save entry", error));
   return {
     ok: true,
     inscricao: {
@@ -1765,7 +1766,7 @@ async function aceitarVaga(
   nomeCompleto?: string,
 ) {
   const org = ctx.organizationId;
-  const aberta = await ofertaAbertaDe(admin, org, ctx.contatoDoTurno!);
+  const aberta = await ofertaAbertaDe(ctx, admin, ctx.contatoDoTurno!);
   if (!aberta) return SEM_OFERTA_ABERTA;
   if (aberta.expira.getTime() <= agora.getTime()) {
     return {
@@ -1791,7 +1792,7 @@ async function aceitarVaga(
     .eq("status", "offered")
     .gt("oferta_expira_em", agora.toISOString())
     .select("id");
-  if (erroClaim) throw new Error(erroClaim.message);
+  if (erroClaim) throw new Error(falhaInterna(ctx, "avec_waitlist: claim", erroClaim));
   if ((reivindicada ?? []).length !== 1) {
     return {
       ok: false,

@@ -29,6 +29,7 @@
  */
 import { z } from "zod";
 
+import { falhaInterna } from "../falha-interna";
 import type { McpContext, McpToolDefinition } from "../types";
 
 export type LeadEventKind = "touch" | "reply" | "meeting";
@@ -66,8 +67,8 @@ function toIso(value: unknown): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
-function fail(what: string, message: string): never {
-  throw new Error(`crm_list_lead_events: ${what} failed: ${message}`);
+function fail(ctx: McpContext, what: string, cause: unknown): never {
+  throw new Error(falhaInterna(ctx, `crm_list_lead_events: ${what}`, cause));
 }
 
 interface LeadRow {
@@ -118,7 +119,7 @@ export async function listLeadEvents(
     .in("id", ids);
   if (ctx.contatoDoTurno) leadQuery = leadQuery.eq("contact_id", ctx.contatoDoTurno);
   const { data: leadData, error: leadError } = await leadQuery;
-  if (leadError) fail("leads", leadError.message);
+  if (leadError) fail(ctx, "leads", leadError);
   let leads = (leadData ?? []) as LeadRow[];
   if (leads.length === 0) return [];
 
@@ -133,7 +134,7 @@ export async function listLeadEvents(
       .eq("organization_id", org)
       .eq("is_personal", true)
       .in("id", contactIds);
-    if (personalError) fail("contacts", personalError.message);
+    if (personalError) fail(ctx, "contacts", personalError);
     const personalIds = new Set(((personal ?? []) as Array<{ id: string }>).map((c) => c.id));
     if (personalIds.size > 0) {
       leads = leads.filter((l) => !l.contact_id || !personalIds.has(l.contact_id));
@@ -153,7 +154,7 @@ export async function listLeadEvents(
     .in("type", ["touch", "appointment_scheduled"])
     .gte("performed_at", sinceIso)
     .order("performed_at", { ascending: true });
-  if (activityError) fail("activities", activityError.message);
+  if (activityError) fail(ctx, "activities", activityError);
   for (const a of (activityData ?? []) as ActivityRow[]) {
     const at = toIso(a.performed_at);
     if (!at || at < sinceIso) continue;
@@ -185,7 +186,7 @@ export async function listLeadEvents(
       .eq("organization_id", org)
       .in("contact_id", visibleContactIds)
       .eq("is_group", false);
-    if (convError) fail("conversations", convError.message);
+    if (convError) fail(ctx, "conversations", convError);
     const conversations = new Map<string, ConversationRow>();
     for (const c of (convData ?? []) as ConversationRow[]) conversations.set(c.id, c);
 
@@ -209,7 +210,7 @@ export async function listLeadEvents(
           .order("sent_at", { ascending: true })
           .order("id", { ascending: true })
           .range(from, from + MESSAGE_PAGE_SIZE - 1);
-        if (msgError) fail("messages", msgError.message);
+        if (msgError) fail(ctx, "messages", msgError);
         const rows = (msgData ?? []) as MessageRow[];
 
         for (const m of rows) {

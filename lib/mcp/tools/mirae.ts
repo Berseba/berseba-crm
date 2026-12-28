@@ -39,6 +39,7 @@ import { miraeConfigFor, type MiraeConfig } from "@/lib/integrations/mirae/confi
 import { moveCardOnEvaluationBooked } from "@/lib/integrations/mirae/evaluation-stage";
 import { logger } from "@/lib/logger";
 
+import { falhaInterna } from "../falha-interna";
 import type { McpContext, McpToolDefinition } from "../types";
 
 /** Mirae ranks the slots; this is only the ceiling of what reaches the model. */
@@ -111,7 +112,7 @@ async function turnContact(
     .eq("organization_id", ctx.organizationId)
     .eq("id", ctx.contatoDoTurno!)
     .maybeSingle<{ phone_number: string | null; name: string | null }>();
-  if (error) throw new Error(`mirae: contact lookup failed: ${error.message}`);
+  if (error) throw new Error(falhaInterna(ctx, "mirae: contact lookup", error));
   const digits = data?.phone_number?.replace(/\D/g, "") ?? "";
   return { phone: digits.length >= 10 ? digits : null, name: data?.name?.trim() || null };
 }

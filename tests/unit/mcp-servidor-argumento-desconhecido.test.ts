@@ -41,6 +41,12 @@ vi.mock("@/lib/supabase/admin", () => {
   const conversa = { select: () => conversa, eq: () => conversa, maybeSingle: async () => ({ data: { id: "conversa" }, error: null }) };
   return { createAdminClient: () => ({ from: () => conversa }) };
 });
+// Berseba: our studio tools are registered only for the organizations in their config; here the
+// sweep covers the whole catalog, so none is hidden.
+vi.mock("@/lib/integrations/avec/config", async (original) => ({ ...(await original<object>()), isAvecToolHiddenFor: () => false }));
+vi.mock("@/lib/integrations/mirae/config", async (original) => ({ ...(await original<object>()), isMiraeToolHiddenFor: () => false }));
+vi.mock("@/lib/integrations/joos/config", async (original) => ({ ...(await original<object>()), isJoOsToolHiddenFor: () => false }));
+vi.mock("@/lib/integrations/atos/config", async (original) => ({ ...(await original<object>()), isAtosToolHiddenFor: () => false }));
 vi.mock("@/lib/logger", () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));

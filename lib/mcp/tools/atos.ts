@@ -51,6 +51,7 @@ import {
 import { atosConfigFor, type AtosConfig } from "@/lib/integrations/atos/config";
 import { logger } from "@/lib/logger";
 
+import { falhaInterna } from "../falha-interna";
 import type { McpContext, McpToolDefinition } from "../types";
 
 /** At most this many classes go back to the model, the earliest first. */
@@ -116,7 +117,7 @@ async function turnContactPhone(ctx: McpContext): Promise<string | null> {
     .eq("organization_id", ctx.organizationId)
     .eq("id", ctx.contatoDoTurno)
     .maybeSingle<{ phone_number: string | null }>();
-  if (error) throw new Error(`atos: contact lookup failed: ${error.message}`);
+  if (error) throw new Error(falhaInterna(ctx, "atos: contact lookup", error));
   const digits = data?.phone_number?.replace(/\D/g, "") ?? "";
   return digits.length >= 10 ? `+${digits}` : null;
 }
