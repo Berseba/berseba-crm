@@ -64,7 +64,7 @@ sourced=$(line 'source "$KIT_DIR/_analytics.sh"')
 # The call sites carry this comment; the no-op fallbacks for a kit without
 # _analytics.sh (`analytics_views_drop() { :; }`) do not.
 drop=$(line 'analytics_views_drop  # Berseba (9005)')
-baseline=$(line 'if reaplicar_baseline "$PROJECT_DIR/supabase/baseline.sql"')
+baseline=$(line '  reaplicar_baseline "$PROJECT_DIR/supabase/baseline.sql"')
 recreate=$(line 'analytics_views_recreate  # Berseba (9005)')
 policies=$(line 'E AS REGRAS DE ISOLAMENTO SÃO CONFERIDAS')
 check "every anchor was found" test -n "$checkout" -a -n "$sourced" -a -n "$drop" -a -n "$baseline" -a -n "$recreate" -a -n "$policies"
